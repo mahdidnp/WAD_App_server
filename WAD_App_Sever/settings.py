@@ -30,8 +30,15 @@ SECRET_KEY = 'django-insecure-x8wa8xf_uh%ak$+05)rqqa(1r55@ya7*5t4#vp5b)lzm*el^4e
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [
+    "localhost",
+    "127.0.0.1",
+    "nutcase-underfeed-viscous.ngrok-free.dev",
+]
 
+CSRF_TRUSTED_ORIGINS = [
+    "https://nutcase-underfeed-viscous.ngrok-free.dev",
+]
 
 # Application definition
 
@@ -155,9 +162,9 @@ CELERY_TASK_REJECT_ON_WORKER_LOST = True
 CELERY_TIMEZONE = "UTC"
 
 CELERY_BEAT_SCHEDULE = {
-    "prune-pairing-codes": {
-        "task": "devices.tasks.prune_pairing_codes",
-        "schedule": crontab(hour=3, minute=0),   # 03:00 daily
+    "scan-pending-device-commands-every-15-seconds": {
+        "task": "messaging.tasks.scan_pending_device_commands_task",
+        "schedule": 15.0,
     },
 }
 
@@ -167,3 +174,41 @@ TELEGRAM_BOT_USERNAME = os.environ.get("TELEGRAM_BOT_USERNAME", "")
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "home"
 LOGOUT_REDIRECT_URL = "home"
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": os.environ.get(
+            "REDIS_CACHE_URL",
+            "redis://127.0.0.1:6379/2",
+        ),
+    }
+}
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+
+    "formatters": {
+        "verbose": {
+            "format": "{levelname} {asctime} {name}: {message}",
+            "style": "{",
+        },
+    },
+
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "verbose",
+            "level": "DEBUG",
+        },
+    },
+
+    "loggers": {
+        "mqtt_client": {
+            "handlers": ["console"],
+            "level": "DEBUG",
+            "propagate": False,
+        },
+    },
+}

@@ -1,28 +1,5 @@
 from django.db import models
 
-
-class TelegramLinkToken(models.Model):
-    """
-    One-time token for the `/start link_<token>` account-linking flow.
-    TTL 10 minutes, single use. Cheap to prune the same way as PairingCode.
-    """
-    token = models.CharField(max_length=64, unique=True)
-    account = models.ForeignKey(
-        "devices.Account", on_delete=models.CASCADE, related_name="link_tokens"
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-    expires_at = models.DateTimeField()
-    used_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        db_table = "telegram_link_tokens"
-        indexes = [
-            models.Index(fields=["expires_at"], name="tlt_expires_idx"),
-        ]
-
-    def __str__(self):
-        return self.token
-
 class TelegramLinkToken(models.Model):
     token = models.CharField(max_length=64, unique=True)
     account = models.OneToOneField(          # ← was ForeignKey

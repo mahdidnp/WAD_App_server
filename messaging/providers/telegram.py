@@ -23,14 +23,30 @@ class TelegramError(Exception):
 
 def _call(method: str, payload: dict, timeout: int = 10) -> dict:
     url = _API.format(token=settings.TELEGRAM_BOT_TOKEN, method=method)
-    r = requests.post(url, json=payload, timeout=timeout)
-    data = r.json()
+
+    response = requests.post(url, json=payload, timeout=timeout)
+
+    try:
+        data = response.json()
+    except ValueError:
+        raise TelegramError(
+            code=response.status_code if response.status_code >= 400 else 502,
+            description="Telegram returned an invalid response",
+        )
+
+    if response.status_code >= 500:
+        raise TelegramError(
+            code=response.status_code,
+            description=data.get("description", "Telegram server error"),
+        )
+
     if not data.get("ok"):
         raise TelegramError(
-            code=data.get("error_code", r.status_code),
+            code=data.get("error_code", response.status_code),
             description=data.get("description", ""),
             retry_after=data.get("parameters", {}).get("retry_after"),
         )
+
     return data
 
 

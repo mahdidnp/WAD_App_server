@@ -1,7 +1,11 @@
 import os
 import paho.mqtt.client as mqtt
 
-from mqtt_client.handlers import handle_pairing_message, handle_telemetry_message
+from mqtt_client.handlers import handle_pairing_message, handle_telemetry_message, handle_command_acknowledgment
+
+import logging
+
+log = logging.getLogger(__name__) 
 
 _client = None
 
@@ -15,22 +19,74 @@ def on_connect(client, userdata, flags, reason_code, properties):
     if reason_code == 0:
         client.subscribe([
             ("pairing/+/codes", 1),
-            ("devices/+/data", 1),
+            ("devices/+/data/#", 1),
+            ("devices/+/acknowledges", 1)
         ])
-        print("Subscribed to: pairing/+/codes, devices/+/data")
+        print("Subscribed to: pairing/+/codes, devices/+/data/#, devices/+/acknowledges")
 
+
+# def on_message(client, userdata, msg):
+#     topic = msg.topic
+
+#     try:
+#         if topic.startswith("pairing/") and topic.endswith("/codes"):
+#             device_id = topic.split("/")[1]
+#             handle_pairing_message(device_id, msg.payload)
+
+#         elif topic.startswith("devices/") and topic.endswith("/data"):
+#             handle_telemetry_message(topic, msg.payload)
+
+#         elif topic.startswith("devices/") and topic.endswith("/acknowledges"):
+#             parts = topic.split("/")
+
+#             if len(parts) != 3:
+#                 return
+
+#             device_id = parts[1]
+#             handle_command_acknowledgment(device_id, msg.payload)
+
+#     except Exception:
+#         log.exception("Error processing MQTT message on %s", topic)
 
 def on_message(client, userdata, msg):
     topic = msg.topic
+
+    log.info(
+        "MQTT message received | Topic: %s | Payload: %s",
+        topic,
+        msg.payload.decode("utf-8", errors="replace")
+    )
+
     try:
         if topic.startswith("pairing/") and topic.endswith("/codes"):
             device_id = topic.split("/")[1]
+            log.info("Processing pairing code message | Device: %s", device_id)
             handle_pairing_message(device_id, msg.payload)
-        elif topic.startswith("devices/") and topic.endswith("/data"):
-            handle_telemetry_message(topic, msg.payload)
-    except Exception as error:
-        print(f"Error processing {topic}: {error}")
 
+        elif (
+            len(topic.split("/")) >= 3
+            and topic.split("/")[0] == "devices"
+            and topic.split("/")[2] == "data"
+        ):
+            log.info("Processing telemetry message | Topic: %s", topic)
+            handle_telemetry_message(topic, msg.payload)
+
+        elif topic.startswith("devices/") and topic.endswith("/acknowledges"):
+            parts = topic.split("/")
+
+            if len(parts) != 3:
+                log.warning("Invalid acknowledgment topic: %s", topic)
+                return
+
+            device_id = parts[1]
+            log.info("Processing command acknowledgment | Device: %s", device_id)
+            handle_command_acknowledgment(device_id, msg.payload)
+
+        else:
+            log.debug("MQTT message received on unhandled topic: %s", topic)
+
+    except Exception:
+        log.exception("Error processing MQTT message on %s", topic)
 
 def start_mqtt_client():
     global _client

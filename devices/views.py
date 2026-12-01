@@ -102,38 +102,34 @@ def signup(request):
 
     return render(request, "signup.html", {"form": form})
 
-
 @login_required
 @require_POST
 def unclaim_device(request, device_id):
     account, _ = Account.objects.get_or_create(user=request.user)
-    device = get_object_or_404(Device, device_id=device_id, owner=account)
-
-    if not device.claimed_at:
-        messages.error(request, "Device has no claim timestamp — cannot remove.")
-        return redirect("dashboard")
-
-    if (timezone.now() - device.claimed_at) < timedelta(hours=24):
-        messages.error(request, "Device cannot be removed within 24 hours of adding it.")
-        return redirect("dashboard")
-
-    device.owner = None
-    device.claimed_at = None
-    device.pending_unclaim = True
-    device.unclaim_requested_at = timezone.now()
-    device.save(update_fields=["owner", "claimed_at", "pending_unclaim", "unclaim_requested_at"])
 
     try:
-        from mqtt_client.client import get_client
-        client = get_client()
-        if client:
-            client.publish(
-                f"devices/{device.device_id}/commands",
-                json.dumps({"cmd": "unclaim"}).encode(),
-                qos=1, retain=True,
-            )
-    except Exception:
-        log.exception("failed to publish unclaim command for %s", device.device_id)
+        from devices.command_service import request_unclaim
 
-    messages.success(request, f"Device {device.device_id} removed. It will reset on next connection.")
+        command = request_unclaim(account, device_id)
+
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("dashboard")
+
+    except Exception:
+        log.exception(
+            "Failed to create UNCLAIM command for device %s",
+            device_id,
+        )
+        messages.error(request, "Could not process the device removal request.")
+        return redirect("dashboard")
+
+    messages.success(
+        request,
+        (
+            f"Removal request sent for device {command.device.device_id}. "
+            "The device will be removed after it confirms the command."
+        ),
+    )
+
     return redirect("dashboard")

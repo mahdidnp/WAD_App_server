@@ -4,7 +4,7 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
-
+from datetime import timedelta
 
 class Account(models.Model):
     """
@@ -40,6 +40,13 @@ class Device(models.Model):
     `device_id` is the immutable factory serial from firmware NVS.
     """
     device_id = models.CharField(max_length=64, unique=True)
+
+    name = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+    )
+
     owner = models.ForeignKey(
         Account,
         null=True,
@@ -47,6 +54,7 @@ class Device(models.Model):
         on_delete=models.SET_NULL,
         related_name="devices",
     )
+
     claimed_at = models.DateTimeField(null=True, blank=True)
 
     # --- unclaim handshake (spec §6.7) ---
@@ -144,3 +152,111 @@ class PairingCode(models.Model):
 
     def is_usable(self) -> bool:
         return self.used_at is None and self.expires_at > timezone.now()
+
+def device_command_expiry():
+    return timezone.now() + timedelta(minutes=2)
+
+class DeviceCommand(models.Model):
+    class CommandType(models.TextChoices):
+        CLAIM = "CLAIM", "Claim"
+        UNCLAIM = "UNCLAIM", "Unclaim"
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        SUCCEEDED = "SUCCEEDED", "Succeeded"
+        FAILED = "FAILED", "Failed"
+        TIMED_OUT = "TIMED_OUT", "Timed out"
+        SUPERSEDED = "SUPERSEDED", "Superseded"
+
+    command_id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    device = models.ForeignKey(
+        Device,
+        on_delete=models.CASCADE,
+        related_name="commands",
+    )
+
+    command = models.CharField(
+        max_length=32,
+        choices=CommandType.choices,
+    )
+
+    payload = models.JSONField(default=dict, blank=True)
+
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+
+    # Account that initiated the command.
+    requested_by = models.ForeignKey(
+        Account,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="device_commands",
+    )
+
+    # Snapshot of the Telegram destination at request time.
+    notification_chat_id = models.BigIntegerField(null=True, blank=True)
+
+    # Set for CLAIM commands; null for other command types.
+    pairing_code = models.ForeignKey(
+        PairingCode,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="device_commands",
+    )
+
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_sent_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(default=device_command_expiry)
+
+    acknowledgment = models.JSONField(default=dict, blank=True)
+    error_message = models.TextField(blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "device_commands"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["device", "status"],
+                name="dc_device_status_idx",
+            ),
+            models.Index(
+                fields=["status", "last_sent_at"],
+                name="dc_status_sent_idx",
+            ),
+            models.Index(
+                fields=["expires_at"],
+                name="dc_expires_idx",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["device"],
+                condition=Q(status="PENDING"),
+                name="one_pending_command_per_device",
+            ),
+            models.UniqueConstraint(
+                fields=["pairing_code"],
+                condition=Q(
+                    status="PENDING",
+                    pairing_code__isnull=False,
+                ),
+                name="one_pending_command_per_code",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.command} {self.device.device_id} ({self.status})"
