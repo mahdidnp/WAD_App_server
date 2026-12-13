@@ -1,189 +1,83 @@
 import logging
-
+import requests
 from celery import shared_task
 from django.utils import timezone
-from .models import NotificationLog
+from devices.models import Account, CaretakerAssignment, Device, DeviceCommand
+from .models import NotificationLog, TelegramAccount
 from .providers import telegram as tg
-
-from django.db import transaction
-from django.utils import timezone
-from datetime import timedelta
-import requests
-from mqtt_client.handlers import format_telemetry_notification
 
 logger = logging.getLogger(__name__)
 
+def _recipients_for_device(device):
+    owner = device.owner
+    if owner is None:
+        return []
+    assignments = CaretakerAssignment.objects.filter(end_user=owner)
+    if not assignments.exists():
+        return list(TelegramAccount.objects.filter(account=owner).values_list("account_id", "chat_id"))
+    active = assignments.filter(caretaker__shift_active=True).select_related("caretaker")
+    if active.exists():
+        ids = [a.caretaker_id for a in active]
+        return list(TelegramAccount.objects.filter(account_id__in=ids).values_list("account_id", "chat_id"))
+    main_ids = list(Account.objects.filter(role=Account.Role.MAIN_USER).values_list("id", flat=True))
+    return list(TelegramAccount.objects.filter(account_id__in=main_ids).values_list("account_id", "chat_id"))
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=60)
-def send_telegram_task(self, device_id: str, payload: str):
-    from devices.models import Device
-
-    device = (
-        Device.objects
-        .select_related("owner")
-        .filter(device_id=device_id)
-        .first()
-    )
-
+def dispatch_device_notification_task(self, device_pk, payload):
+    device = Device.objects.select_related("owner").filter(pk=device_pk, configured=True).first()
     if not device:
-        logger.warning("Unknown device: %s", device_id)
+        logger.warning("Notification for unknown/unconfigured device %s", device_pk)
         return
-
-    account = device.owner
-
-    if not account or not account.telegram_chat_id:
-        NotificationLog.objects.create(
-            account=account,
-            device=device,
-            status="dropped_no_chat",
-            body=payload,
-        )
+    message = "📡 WAD device notification\nDevice: {}\n\n{}".format(device.name or device.device_id, _format_payload(payload))
+    recipients = _recipients_for_device(device)
+    if not recipients:
+        NotificationLog.objects.create(device=device, body=message, status="dropped_no_chat")
         return
+    # One recipient per task: failures/retries are isolated and cannot block other recipients.
+    for account_id, chat_id in recipients:
+        deliver_telegram_message_task.delay(account_id, device.pk, chat_id, message)
 
-    # message = f"📟 {device.name}\n{payload}"
-    message = format_telemetry_notification(device, payload)
-    
-    nlog = NotificationLog.objects.create(
-        account=account,
-        device=device,
-        chat_id=account.telegram_chat_id,
-        body=message,
-        status="queued",
-    )
-
+@shared_task(bind=True, max_retries=3, default_retry_delay=60)
+def deliver_telegram_message_task(self, account_id, device_id, chat_id, message):
+    from devices.models import Account
+    account = Account.objects.filter(pk=account_id).first()
+    device = Device.objects.filter(pk=device_id).first()
+    log = NotificationLog.objects.create(account=account, device=device, chat_id=chat_id, body=message, status="queued")
     try:
-        tg.send_message(account.telegram_chat_id, message)
-
-        nlog.status = "sent"
-        nlog.sent_at = timezone.now()
-        nlog.save(update_fields=["status", "sent_at"])
-
+        tg.send_message(chat_id, message)
+        log.status = "sent"; log.sent_at = timezone.now(); log.save(update_fields=["status", "sent_at"])
     except tg.TelegramError as exc:
+        log.error = str(exc); log.status = "blocked" if exc.blocked else "failed"; log.save(update_fields=["error", "status"])
         if exc.blocked:
-            account.telegram_chat_id = None
-            account.telegram_linked_at = None
-            account.save(
-                update_fields=["telegram_chat_id", "telegram_linked_at"]
-            )
-
-            nlog.status = "blocked"
-            nlog.error = str(exc)
-            nlog.save(update_fields=["status", "error"])
+            # Keep the recipient linked: account removal still requires Main Client approval.
             return
-
         if exc.rate_limited or exc.code >= 500:
-            nlog.status = "failed"
-            nlog.error = str(exc)
-            nlog.save(update_fields=["status", "error"])
-
-            raise self.retry(
-                exc=exc,
-                countdown=exc.retry_after or 60,
-            )
-
-        nlog.status = "failed"
-        nlog.error = str(exc)
-        nlog.save(update_fields=["status", "error"])
-
+            raise self.retry(exc=exc, countdown=exc.retry_after or 60)
     except requests.RequestException as exc:
-        nlog.status = "failed"
-        nlog.error = str(exc)
-        nlog.save(update_fields=["status", "error"])
-
+        log.error = str(exc); log.status = "failed"; log.save(update_fields=["error", "status"])
         raise self.retry(exc=exc, countdown=60)
 
-def _format_telemetry(device, payload: dict) -> str:
-    parts = [f"📟 *{device.device_id}*"]
-    for k, v in payload.items():
-        if k == "ts":
-            continue
-        parts.append(f"{k}: `{v}`")
-    return "\n".join(parts)
-    
+def _format_payload(payload):
+    if isinstance(payload, dict):
+        return "\n".join(f"{key}: {value}" for key, value in payload.items())
+    return str(payload)
+
+@shared_task
+def notify_main_user_deactivation_task(caretaker_id, uncovered_end_user_ids):
+    caretaker = Account.objects.select_related("user").filter(pk=caretaker_id).first()
+    if not caretaker: return
+    text = (f"Caretaker {caretaker.user.username} requested shift deactivation, "
+            f"but coverage is incomplete. Uncovered End User account IDs: {uncovered_end_user_ids}. "
+            "The caretaker remains active until the Main Client resolves the request.")
+    main_ids = Account.objects.filter(role=Account.Role.MAIN_USER).values_list("id", flat=True)
+    for account_id, chat_id in TelegramAccount.objects.filter(account_id__in=main_ids).values_list("account_id", "chat_id"):
+        deliver_telegram_message_task.delay(account_id, None, chat_id, text)
+
 @shared_task
 def deliver_device_command_task(command_id):
-    """
-    Publish one pending command.
-
-    Device and command locks remain held until MQTT publishing
-    finishes, preventing pairing-code replacement during publishing.
-    """
-    from devices.models import Device, DeviceCommand
-    from mqtt_client.commands import publish_device_command
-
-    now = timezone.now()
-
-    # Discover device ID without acquiring a row lock.
-    device_id = (
-        DeviceCommand.objects
-        .filter(command_id=command_id)
-        .values_list("device_id", flat=True)
-        .first()
-    )
-
-    if device_id is None:
-        return
-
-    with transaction.atomic():
-
-        # Lock order: Device -> DeviceCommand
-        device = (
-            Device.objects
-            .select_for_update()
-            .filter(pk=device_id)
-            .first()
-        )
-
-        if device is None:
-            return
-
-        command = (
-            DeviceCommand.objects
-            .select_for_update()
-            .select_related("device")
-            .filter(command_id=command_id)
-            .first()
-        )
-
-        if command is None:
-            return
-
-        if command.status != DeviceCommand.Status.PENDING:
-            return
-
-        if command.expires_at <= now:
-            return
-
-        # Prevent duplicate Celery jobs from publishing repeatedly
-        # within the retry interval.
-        if (
-            command.last_sent_at is not None
-            and command.last_sent_at > now - timedelta(seconds=30)
-        ):
-            return
-
-        if command.attempts >= 3:
-            return
-
-        command.attempts += 1
-        command.last_sent_at = now
-
-        command.save(
-            update_fields=[
-                "attempts",
-                "last_sent_at",
-                "updated_at",
-            ]
-        )
-
-        # IMPORTANT:
-        # Publish before leaving transaction.atomic().
-        # Device and command locks are still held here.
-        try:
-            publish_device_command(command)
-
-        except Exception:
-            logging.getLogger(__name__).exception(
-                "Failed to publish command %s",
-                command_id,
-            )
+    """HTTP polling replaces MQTT publishing; this task expires stale commands only."""
+    command = DeviceCommand.objects.filter(command_id=command_id, status__in=[DeviceCommand.Status.PENDING, DeviceCommand.Status.DELIVERED]).first()
+    if command and command.expires_at <= timezone.now():
+        command.status = DeviceCommand.Status.TIMED_OUT
+        command.completed_at = timezone.now()
+        command.save(update_fields=["status", "completed_at", "updated_at"])

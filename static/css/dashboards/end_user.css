@@ -1,0 +1,34 @@
+
+.device-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 18px;
+}
+
+.device-card {
+    background: white;
+    border: 1px solid #e5e9f0;
+    border-radius: 10px;
+    padding: 22px;
+}
+
+.device-card h3 {
+    font-size: 17px;
+    margin-bottom: 18px;
+}
+
+.device-card p {
+    color: #778398;
+    font-size: 13px;
+    margin-bottom: 12px;
+}
+
+.device-card .status-configured {
+    color: #16834b;
+    font-weight: 600;
+}
+
+.device-card .status-unconfigured {
+    color: #b7791f;
+    font-weight: 600;
+}

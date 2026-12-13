@@ -15,19 +15,19 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path
-from django.contrib.auth import views as auth_views
-from devices import views as device_views
+from django.urls import path, include
+from api import views as api_views
 from messaging import views as messaging_views
+from users import views as user_views
 
 urlpatterns = [
     path("admin/", admin.site.urls),
-    path("", device_views.home, name="home"),
-    path("signup/", device_views.signup, name="signup"),
-    path("login/", auth_views.LoginView.as_view(template_name="login.html"), name="login"),
-    path("logout/", auth_views.LogoutView.as_view(), name="logout"),
-    path("dashboard/", device_views.dashboard, name="dashboard"),
+    path("api/", include("api.urls")),
+    path("", api_views.home, name="home"),
+    path("users/", include("users.urls")),
+    path("dashboard/caretaker/", user_views.caretaker_dashboard_page, name="caretaker-dashboard"),
+    path("dashboard/end-user/", user_views.end_user_dashboard_page, name="end-user-dashboard"),
+    path("dashboard/main-user/",user_views.main_user_dashboard,name="main-user-dashboard"),
     path("telegram/link/", messaging_views.create_telegram_link, name="create_telegram_link"),
     path("telegram/unlink/", messaging_views.unlink_telegram, name="unlink_telegram"),
-    path("devices/<str:device_id>/unclaim/", device_views.unclaim_device, name="unclaim_device"),
 ]

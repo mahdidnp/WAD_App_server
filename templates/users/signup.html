@@ -1,0 +1,94 @@
+
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Sign Up — WAD Notifier{% endblock %}
+
+{% block content %}
+<section class="auth-card">
+    <h1>Create an Account</h1>
+    <p class="muted">Register to access WAD Notifier.</p>
+
+    <form class="form" id="signup-form">
+        <div class="field">
+            <label for="signup-username">Username</label>
+            <input
+                type="text"
+                id="signup-username"
+                name="username"
+                autocomplete="username"
+                required
+            >
+        </div>
+
+        <div class="field">
+            <label for="signup-email">Email</label>
+            <input
+                type="email"
+                id="signup-email"
+                name="email"
+                autocomplete="email"
+            >
+        </div>
+
+        <div class="field">
+            <label for="signup-full-name">Full Name</label>
+            <input
+                type="text"
+                id="signup-full-name"
+                name="full_name"
+                autocomplete="name"
+            >
+        </div>
+
+        <div class="field">
+            <label for="signup-password">Password</label>
+            <input
+                type="password"
+                id="signup-password"
+                name="password"
+                autocomplete="new-password"
+                required
+            >
+        </div>
+
+        <div class="field">
+            <label for="signup-password-confirm">Confirm Password</label>
+            <input
+                type="password"
+                id="signup-password-confirm"
+                name="password_confirm"
+                autocomplete="new-password"
+                required
+            >
+        </div>
+
+        <div class="field">
+            <label for="signup-role">Register As</label>
+            <select id="signup-role" name="role" required>
+                <option value="END_USER">End User</option>
+                <option value="CARETAKER">Caretaker</option>
+            </select>
+        </div>
+
+        <p id="signup-error" class="errors" hidden></p>
+
+        <button
+            type="submit"
+            class="btn-primary btn-block"
+            id="signup-button"
+        >
+            Create Account
+        </button>
+    </form>
+
+    <p class="muted" style="margin-top: 20px; margin-bottom: 0;">
+        Already have an account?
+        <a href="{% url 'users:login' %}">Log in</a>
+    </p>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/signup.js' %}"></script>
+{% endblock %}

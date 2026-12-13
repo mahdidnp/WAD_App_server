@@ -1,20 +1,5 @@
 from django.db import models
 
-class TelegramLinkToken(models.Model):
-    token = models.CharField(max_length=64, unique=True)
-    account = models.OneToOneField(          # ← was ForeignKey
-        "devices.Account", on_delete=models.CASCADE, related_name="link_token"
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-    expires_at = models.DateTimeField()
-    used_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        db_table = "telegram_link_tokens"
-
-    def __str__(self):
-        return self.token
-
 class NotificationLog(models.Model):
     """
     Outbound Telegram audit trail. Not required for correctness —
@@ -29,7 +14,7 @@ class NotificationLog(models.Model):
     ]
 
     account = models.ForeignKey(
-        "devices.Account",
+        "users.Account",
         null=True,
         on_delete=models.SET_NULL,
         related_name="notifications",
@@ -54,3 +39,39 @@ class NotificationLog(models.Model):
             models.Index(fields=["account", "created_at"], name="nlog_acct_idx"),
             models.Index(fields=["status"], name="nlog_status_idx"),
         ]
+class TelegramAccount(models.Model):
+    account = models.ForeignKey("users.Account", on_delete=models.CASCADE, related_name="telegram_accounts")
+    chat_id = models.BigIntegerField(unique=True)
+    linked_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["linked_at"]
+
+    def __str__(self):
+        return f"{self.account_id}:{self.chat_id}"
+
+
+class TelegramAccountRequest(models.Model):
+    class Action(models.TextChoices):
+        ADD = "ADD", "Add Telegram account"
+        REMOVE = "REMOVE", "Remove Telegram account"
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+        FULFILLED = "FULFILLED", "Fulfilled"
+
+    account = models.ForeignKey("users.Account", on_delete=models.CASCADE, related_name="telegram_requests")
+    action = models.CharField(max_length=8, choices=Action.choices)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    telegram_account = models.ForeignKey(TelegramAccount, null=True, blank=True, on_delete=models.SET_NULL, related_name="removal_requests")
+    link_token = models.CharField(max_length=64, blank=True, unique=True, null=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey("users.Account", null=True, blank=True, on_delete=models.SET_NULL, related_name="reviewed_telegram_requests")
+    created_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    fulfilled_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["status", "created_at"], name="tg_req_status_idx")]

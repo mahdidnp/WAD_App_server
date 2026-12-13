@@ -1,0 +1,64 @@
+from django.urls import path
+from . import views
+
+urlpatterns = [
+    path("auth/token/", views.LoginTokenView.as_view(), name="api-token"),
+
+    path("auth/me/", views.me, name="api-me"),
+    
+    path("devices/", views.DeviceListView.as_view(), name="api-device-list"),
+
+    path("auth/signup/", views.SignupView.as_view(), name="api-signup"),
+
+    path("caretaker/dashboard/", views.CaretakerDashboardView.as_view(), name="api-caretaker-dashboard"),
+
+    path("users/<int:account_id>/profile/", views.UserProfileView.as_view(), name="api-user-profile"),
+
+    path("admin/users/", views.MainClientUsersView.as_view(), name="api-main-users"),
+    
+    path("admin/devices/provision/", views.DeviceProvisionView.as_view(), name="api-device-provision"),
+    
+    path("admin/devices/<str:device_id>/", views.DeviceDetailAdminView.as_view(), name="api-device-admin-detail"),
+    
+    path("admin/devices/<str:device_id>/assign/", views.DeviceAssignmentView.as_view(), name="api-device-assign"),
+    
+    path("devices/<str:device_id>/panic/", views.PanicNotificationView.as_view(), name="api-device-panic"),
+    
+    path("devices/<str:device_id>/telemetry/", views.DeviceTelemetryHistoryView.as_view(), name="api-device-telemetry-history"),
+    
+    path("devices/<str:device_id>/commands/", views.CommandCreateView.as_view(), name="api-command-create"),
+    
+    path("device/register/", views.DeviceBootstrapRegistrationView.as_view(), name="api-device-register"),
+    
+    path("device/voice-recordings/", views.DeviceVoiceUploadView.as_view(), name="api-device-voice-upload"),
+    
+    path("devices/<str:device_id>/voice-recordings/", views.DeviceVoiceListView.as_view(), name="api-device-voice-list"),
+    
+    path("voice-recordings/<int:recording_id>/download/", views.VoiceDownloadView.as_view(), name="api-voice-download"),
+    
+    path("device/telemetry/", views.DeviceTelemetryView.as_view(), name="api-device-telemetry"),
+    
+    path("device/commands/poll/", views.DeviceCommandPollView.as_view(), name="api-device-command-poll"),
+    
+    path("device/commands/<uuid:command_id>/ack/", views.DeviceCommandAckView.as_view(), name="api-device-command-ack"),
+    
+    path("admin/caretaker-assignments/", views.CaretakerAssignmentsView.as_view(), name="api-caretaker-assignments"),
+    
+    path("admin/caretaker-deactivations/", views.PendingDeactivationView.as_view(), name="api-pending-deactivations"),
+    
+    path("admin/caretaker-deactivations/<int:caretaker_id>/review/", views.PendingDeactivationView.as_view(), name="api-review-deactivation"),
+    
+    path("caretaker/shift/", views.CaretakerShiftView.as_view(), name="api-caretaker-shift"),
+    
+    path("telegram/", views.TelegramRequestView.as_view(), name="api-telegram"),
+    path("telegram/requests/<int:request_id>/generate-link/", views.TelegramGenerateLinkView.as_view(), name="api-telegram-generate-link"),
+    path("telegram/requests/<int:request_id>/remove/", views.TelegramRemoveAccountView.as_view(), name="api-telegram-remove-account"),
+    
+    path("admin/telegram-requests/", views.TelegramApprovalView.as_view(), name="api-telegram-requests"),
+    
+    path("admin/telegram-requests/<int:request_id>/review/", views.TelegramApprovalView.as_view(), name="api-telegram-review"),
+    
+    path("admin/threshold-requests/", views.ThresholdApprovalView.as_view(), name="api-threshold-requests"),
+    
+    path("admin/threshold-requests/<int:request_id>/review/", views.ThresholdApprovalView.as_view(), name="api-threshold-review"),
+]

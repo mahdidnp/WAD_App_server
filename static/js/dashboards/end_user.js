@@ -1,0 +1,401 @@
+document.addEventListener("DOMContentLoaded", () => {
+
+    const state = {
+        user: null,
+        devices: [],
+        telegramAccounts: [],
+        telegramRequests: [],
+        telegramLoading: false,
+        telegramSubmitting: false,
+    };
+
+    const $ = id => document.getElementById(id);
+
+    // --------------------------------------------------
+    // HELPERS
+    // --------------------------------------------------
+
+    function showNotification(message, type = "success") {
+        const notification = $("notification");
+
+        notification.textContent = message;
+        notification.className = `notification ${type}`;
+        notification.classList.remove("hidden");
+
+        if (type !== "error") {
+            setTimeout(() => {
+                notification.classList.add("hidden");
+            }, 4000);
+        }
+    }
+
+    function makeElement(tag, text = "", className = "") {
+        const element = document.createElement(tag);
+        element.textContent = text;
+
+        if (className) {
+            element.className = className;
+        }
+
+        return element;
+    }
+
+    function formatDate(value) {
+        if (!value) return "Never";
+
+        const date = new Date(value);
+
+        if (Number.isNaN(date.getTime())) return "-";
+
+        return date.toLocaleString();
+    }
+
+    // --------------------------------------------------
+    // NAVIGATION
+    // --------------------------------------------------
+
+    function showSection(sectionName) {
+        const section = $(`${sectionName}-section`);
+
+        if (!section) {
+            console.error(`Section not found: ${sectionName}`);
+            return;
+        }
+
+        document.querySelectorAll(".content-section").forEach(item => {
+            item.classList.toggle("active", item === section);
+        });
+
+        document.querySelectorAll(".menu-item").forEach(item => {
+            item.classList.toggle(
+                "active",
+                item.dataset.section === sectionName
+            );
+        });
+
+        const titles = {
+            "my-devices": "My Devices",
+            "telegram": "Telegram Management",
+        };
+
+        $("page-title").textContent =
+            titles[sectionName] || "Dashboard";
+
+        if (sectionName === "my-devices") {
+            loadDevices();
+        }
+
+        if (sectionName === "telegram") {
+            loadTelegramData();
+        }
+    }
+
+    document.querySelectorAll(".menu-item").forEach(button => {
+        button.addEventListener("click", () => {
+            showSection(button.dataset.section);
+        });
+    });
+
+    // --------------------------------------------------
+    // AUTHENTICATION
+    // --------------------------------------------------
+
+    async function initializeDashboard() {
+        try {
+            const user = await API.get("/auth/me/");
+
+            if (user.role !== "END_USER") {
+                API.clearToken();
+                window.location.href = APP_URLS.login;
+                return;
+            }
+
+            state.user = user;
+
+            $("welcome-message").textContent =
+                `Welcome, ${user.username}`;
+
+            await loadDevices();
+
+        } catch (error) {
+            console.error("Dashboard initialization failed:", error);
+            showNotification(error.message, "error");
+        }
+    }
+
+    $("logout-button").addEventListener("click", () => {
+        API.clearToken();
+        window.location.href = APP_URLS.login;
+    });
+
+    // --------------------------------------------------
+    // DEVICES
+    // --------------------------------------------------
+
+    async function loadDevices() {
+        const container = $("devices-container");
+
+        container.replaceChildren(
+            makeElement("p", "Loading devices...")
+        );
+
+        try {
+            const devices = await API.get("/devices/");
+
+            state.devices = devices;
+
+            renderDevices();
+
+        } catch (error) {
+            console.error("Loading devices failed:", error);
+
+            container.replaceChildren(
+                makeElement("p", error.message)
+            );
+
+            showNotification(error.message, "error");
+        }
+    }
+
+    function renderDevices() {
+        const devices = state.devices;
+        const container = $("devices-container");
+
+        $("total-devices").textContent = devices.length;
+
+        $("configured-devices").textContent =
+            devices.filter(device => device.configured).length;
+
+        $("unconfigured-devices").textContent =
+            devices.filter(device => !device.configured).length;
+
+        container.replaceChildren();
+
+        if (!devices.length) {
+            container.appendChild(
+                makeElement("p", "No devices are assigned to your account.")
+            );
+            return;
+        }
+
+        devices.forEach(device => {
+            const card = makeElement("div", "", "device-card");
+
+            card.append(
+                makeElement("h3", device.name || device.device_id),
+                makeElement("p", `Device ID: ${device.device_id}`),
+                makeElement(
+                    "p",
+                    `Configuration: ${
+                        device.configured ? "Configured" : "Unconfigured"
+                    }`,
+                    device.configured
+                        ? "status-configured"
+                        : "status-unconfigured"
+                ),
+                makeElement(
+                    "p",
+                    `Last seen: ${formatDate(device.last_seen_at)}`
+                ),
+                makeElement(
+                    "p",
+                    `Distance threshold: ${device.distance_threshold ?? "-"}`
+                )
+            );
+
+            container.appendChild(card);
+        });
+    }
+
+    $("refresh-devices").addEventListener("click", loadDevices);
+
+    // --------------------------------------------------
+    // TELEGRAM MANAGEMENT
+    // --------------------------------------------------
+
+    async function loadTelegramData() {
+        if (state.telegramLoading) return;
+        state.telegramLoading = true;
+
+        $("telegram-accounts").replaceChildren(makeElement("p", "Loading Telegram accounts..."));
+        $("telegram-request-history").replaceChildren(makeElement("p", "Loading requests..."));
+
+        try {
+            const result = await API.get("/telegram/");
+            state.telegramAccounts = result.linked_accounts || [];
+            state.telegramRequests = result.requests || [];
+            renderTelegramAccounts();
+            renderTelegramRequests();
+        } catch (error) {
+            console.error("Loading Telegram data failed:", error);
+            $("telegram-accounts").replaceChildren(makeElement("p", error.message));
+            $("telegram-request-history").replaceChildren(makeElement("p", error.message));
+            showNotification(error.message, "error");
+        } finally {
+            state.telegramLoading = false;
+        }
+    }
+
+    function renderTelegramAccounts() {
+        const container = $("telegram-accounts");
+        container.replaceChildren();
+
+        if (!state.telegramAccounts.length) {
+            container.appendChild(makeElement("p", "No Telegram accounts linked."));
+            return;
+        }
+
+        const requestButton = makeElement("button", "Request removal approval", "danger-button");
+        requestButton.type = "button";
+        requestButton.addEventListener("click", createTelegramRemovalRequest);
+        container.appendChild(requestButton);
+
+        state.telegramAccounts.forEach(account => {
+            const card = makeElement("div", "", "telegram-card");
+            card.append(
+                makeElement("strong", `Telegram account #${account.id}`),
+                makeElement("p", `Chat ID: ${account.chat_id}`),
+                makeElement("p", `Linked: ${formatDate(account.linked_at)}`)
+            );
+            container.appendChild(card);
+        });
+    }
+
+    function renderTelegramRequests() {
+        const container = $("telegram-request-history");
+        container.replaceChildren();
+
+        if (!state.telegramRequests.length) {
+            container.appendChild(makeElement("p", "No Telegram requests found."));
+            return;
+        }
+
+        state.telegramRequests.forEach(item => {
+            const card = makeElement("div", "", "telegram-card");
+            card.append(
+                makeElement("strong", item.action === "ADD" ? "Add Telegram account" : "Remove Telegram account"),
+                makeElement("p", `Status: ${item.status}`),
+                makeElement("p", `Requested: ${formatDate(item.created_at)}`)
+            );
+
+            if (item.status === "PENDING") {
+                card.appendChild(makeElement("p", "Waiting for Main User approval."));
+            } else if (item.status === "REJECTED") {
+                card.appendChild(makeElement("p", "This request was rejected."));
+            } else if (item.status === "FULFILLED") {
+                card.appendChild(makeElement("p", "This request has been completed and cannot be reused."));
+            }
+
+            if (item.action === "ADD" && item.status === "APPROVED") {
+                if (item.link_url) {
+                    const link = makeElement("a", "Open Telegram linking link");
+                    link.href = item.link_url;
+                    link.target = "_blank";
+                    link.rel = "noopener noreferrer";
+                    card.appendChild(link);
+                    card.appendChild(makeElement("p", `Link expires: ${formatDate(item.expires_at)}`));
+                } else {
+                    const label = item.expires_at ? "Generate a new Telegram link" : "Generate Telegram link";
+                    const generateButton = makeElement("button", label, "primary-button");
+                    generateButton.type = "button";
+                    generateButton.addEventListener("click", () => generateTelegramLink(item.id));
+                    card.appendChild(generateButton);
+                }
+            }
+
+            if (item.action === "REMOVE" && item.status === "APPROVED") {
+                card.appendChild(makeElement("p", "Choose which linked Telegram account to remove:"));
+                if (!state.telegramAccounts.length) {
+                    card.appendChild(makeElement("p", "No linked Telegram accounts remain."));
+                } else {
+                    state.telegramAccounts.forEach(account => {
+                        const removeButton = makeElement("button", `Remove account #${account.id}`, "danger-button");
+                        removeButton.type = "button";
+                        removeButton.addEventListener("click", () => removeTelegramAccount(item.id, account.id));
+                        card.appendChild(removeButton);
+                    });
+                }
+            }
+
+            container.appendChild(card);
+        });
+    }
+
+    async function createTelegramLink() {
+        if (state.telegramSubmitting) return;
+        state.telegramSubmitting = true;
+        const button = $("link-telegram");
+        button.disabled = true;
+
+        try {
+            const result = await API.post("/telegram/", { action: "ADD" });
+            showNotification(result.detail || "Telegram addition request submitted.");
+            await loadTelegramData();
+        } catch (error) {
+            console.error("Telegram linking request failed:", error);
+            showNotification(error.message, "error");
+        } finally {
+            state.telegramSubmitting = false;
+            button.disabled = false;
+        }
+    }
+
+    async function createTelegramRemovalRequest() {
+        if (!confirm("Request approval to remove one of your linked Telegram accounts?")) return;
+        if (state.telegramSubmitting) return;
+        state.telegramSubmitting = true;
+
+        try {
+            const result = await API.post("/telegram/", { action: "REMOVE" });
+            showNotification(result.detail || "Telegram removal approval requested.");
+            await loadTelegramData();
+        } catch (error) {
+            console.error("Telegram removal request failed:", error);
+            showNotification(error.message, "error");
+        } finally {
+            state.telegramSubmitting = false;
+        }
+    }
+
+    async function generateTelegramLink(requestId) {
+        if (state.telegramSubmitting) return;
+        state.telegramSubmitting = true;
+        try {
+            const result = await API.post(`/telegram/requests/${requestId}/generate-link/`, {});
+            showNotification(result.detail || "Telegram link generated.");
+            await loadTelegramData();
+        } catch (error) {
+            showNotification(error.message, "error");
+        } finally {
+            state.telegramSubmitting = false;
+        }
+    }
+
+    async function removeTelegramAccount(requestId, accountId) {
+        if (!confirm(`Remove Telegram account #${accountId}? This uses the approved removal request.`)) return;
+        if (state.telegramSubmitting) return;
+        state.telegramSubmitting = true;
+        try {
+            const result = await API.post(`/telegram/requests/${requestId}/remove/`, {
+                telegram_account_id: accountId,
+            });
+            showNotification(result.detail || "Telegram account removed.");
+            await loadTelegramData();
+        } catch (error) {
+            console.error("Telegram account removal failed:", error);
+            showNotification(error.message, "error");
+        } finally {
+            state.telegramSubmitting = false;
+        }
+    }
+
+    $("link-telegram").addEventListener("click", createTelegramLink);
+    $("refresh-telegram").addEventListener("click", loadTelegramData);
+
+    // --------------------------------------------------
+    // START
+    // --------------------------------------------------
+
+    initializeDashboard();
+
+});

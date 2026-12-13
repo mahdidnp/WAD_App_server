@@ -12,17 +12,17 @@
         <div class="container">
             <a href="{% url 'home' %}" class="brand">WAD Notifier</a>
             <nav class="nav">
-                {% if user.is_authenticated %}
-                    <a href="{% url 'dashboard' %}" class="btn-link">Dashboard</a>
-                    <span class="nav-user">Hi, {{ user.username }}</span>
-                    <form method="post" action="{% url 'logout' %}" class="nav-form">
-                        {% csrf_token %}
-                        <button type="submit" class="btn-link">Log out</button>
-                    </form>
-                {% else %}
-                    <a href="{% url 'login' %}" class="btn-link">Log in</a>
-                    <a href="{% url 'signup' %}" class="btn-primary">Sign up</a>
-                {% endif %}
+                <span id="guest-links">
+                    <a href="{% url 'users:login' %}" class="btn-link">Log in</a>
+                    <a href="{% url 'users:signup' %}" class="btn-primary">Sign up</a>
+                </span>
+            
+                <span id="authenticated-links" hidden>
+                    <a href="{% url 'users:login' %}" class="btn-link">Dashboard</a>
+                    <button type="button" id="logout-button" class="btn-link">
+                        Log out
+                    </button>
+                </span>
             </nav>
         </div>
     </header>
@@ -43,5 +43,27 @@
             <small>WAD Notifier — IoT readings, delivered to Telegram.</small>
         </div>
     </footer>
+
+<script src="{% static 'js/api.js' %}"></script>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const guestLinks = document.getElementById("guest-links");
+    const authenticatedLinks = document.getElementById("authenticated-links");
+    const logoutButton = document.getElementById("logout-button");
+
+    const token = API.getToken();
+
+    guestLinks.hidden = Boolean(token);
+    authenticatedLinks.hidden = !token;
+
+    // logoutButton.addEventListener("click", () => {
+    //     localStorage.removeItem("authToken");
+    //     window.location.href = "/users/login/";
+    // });
+});
+</script>
+
+{% block extra_js %}{% endblock %}
 </body>
 </html>

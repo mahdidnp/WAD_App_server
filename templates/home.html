@@ -11,10 +11,10 @@
     </p>
     <div class="hero-actions">
         {% if user.is_authenticated %}
-            <a href="{% url 'dashboard' %}" class="btn-primary">Open dashboard</a>
+            <a href="{% url 'users:login' %}" class="btn-primary">Open dashboard</a>
         {% else %}
-            <a href="{% url 'signup' %}" class="btn-primary">Get started</a>
-            <a href="{% url 'login' %}" class="btn-secondary">Log in</a>
+            <a href="{% url 'users:signup' %}" class="btn-primary">Get started</a>
+            <a href="{% url 'users:login' %}" class="btn-secondary">Log in</a>
         {% endif %}
     </div>
 </section>

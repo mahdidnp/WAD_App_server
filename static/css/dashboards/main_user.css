@@ -1,0 +1,446 @@
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: #f4f6fa;
+    color: #202b3c;
+}
+
+.dashboard {
+    display: flex;
+    min-height: 100vh;
+}
+
+/* SIDEBAR */
+
+.sidebar {
+    width: 250px;
+    background: #17243a;
+    color: white;
+    display: flex;
+    flex-direction: column;
+    padding: 25px 15px;
+    flex-shrink: 0;
+}
+
+.brand {
+    padding: 0 15px 35px;
+}
+
+.brand h2 {
+    font-size: 28px;
+    margin-bottom: 5px;
+}
+
+.brand span {
+    color: #aab7ca;
+    font-size: 12px;
+}
+
+.menu {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.menu-item {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: #c4cede;
+    text-align: left;
+    padding: 14px 15px;
+    border-radius: 7px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.menu-item:hover {
+    background: #273951;
+    color: white;
+}
+
+.menu-item.active {
+    background: #315d96;
+    color: white;
+}
+
+.sidebar-footer {
+    margin-top: auto;
+}
+
+.logout-button {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #53627a;
+    border-radius: 7px;
+    background: transparent;
+    color: white;
+    cursor: pointer;
+}
+
+.logout-button:hover {
+    background: #273951;
+}
+
+
+/* MAIN CONTENT */
+
+.main-content {
+    flex: 1;
+    min-width: 0;
+    padding: 30px;
+}
+
+.topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 30px;
+}
+
+.topbar h1 {
+    font-size: 26px;
+    margin-bottom: 7px;
+}
+
+.topbar p {
+    color: #778398;
+    font-size: 14px;
+}
+
+
+/* SECTIONS */
+
+.content-section {
+    display: none;
+}
+
+.content-section.active {
+    display: block;
+}
+
+.content-section h2 {
+    font-size: 21px;
+    margin-bottom: 20px;
+}
+
+.content-section h3 {
+    font-size: 17px;
+    margin: 25px 0 15px;
+}
+
+.section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+}
+
+
+/* STATISTICS */
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    margin-bottom: 25px;
+}
+
+.stat-card {
+    background: white;
+    padding: 22px;
+    border-radius: 10px;
+    border: 1px solid #e5e9f0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.stat-card span {
+    color: #778398;
+    font-size: 13px;
+}
+
+.stat-card strong {
+    font-size: 28px;
+}
+
+
+/* TABLES */
+
+.table-container {
+    width: 100%;
+    overflow-x: auto;
+    background: white;
+    border-radius: 10px;
+    border: 1px solid #e5e9f0;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 650px;
+}
+
+th, td {
+    padding: 15px;
+    text-align: left;
+    border-bottom: 1px solid #edf0f4;
+    font-size: 13px;
+}
+
+th {
+    background: #f9fafc;
+    color: #66748a;
+    font-weight: 600;
+}
+
+tbody tr:hover {
+    background: #f9fbfe;
+}
+
+tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.status-configured {
+    color: #16834b;
+    font-weight: 600;
+}
+
+.status-unconfigured {
+    color: #b7791f;
+    font-weight: 600;
+}
+
+
+/* FORMS */
+
+.form-card {
+    background: white;
+    border: 1px solid #e5e9f0;
+    border-radius: 10px;
+    padding: 25px;
+    max-width: 650px;
+    margin-bottom: 30px;
+}
+
+.form-card h3 {
+    margin-top: 0;
+    margin-bottom: 22px;
+}
+
+.form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 18px;
+}
+
+.form-group label {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.form-group select {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #dce2eb;
+    border-radius: 6px;
+    background: white;
+    color: #202b3c;
+}
+
+
+/* BUTTONS */
+
+.primary-button,
+.secondary-button,
+.danger-button {
+    padding: 11px 17px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.primary-button {
+    background: #315d96;
+    color: white;
+}
+
+.primary-button:hover {
+    background: #244b7d;
+}
+
+.secondary-button {
+    background: #e8edf5;
+    color: #34445c;
+}
+
+.secondary-button:hover {
+    background: #dce4ef;
+}
+
+.danger-button {
+    background: #fce8e8;
+    color: #bb3030;
+}
+
+.danger-button:hover {
+    background: #f8d4d4;
+}
+
+
+/* NOTIFICATIONS */
+
+.notification {
+    padding: 13px 17px;
+    margin-bottom: 20px;
+    border-radius: 7px;
+    font-size: 14px;
+    white-space: pre-line;
+}
+
+.notification.success {
+    background: #e4f5eb;
+    color: #176b3e;
+}
+
+.notification.error {
+    background: #fce8e8;
+    color: #a52b2b;
+}
+
+.hidden {
+    display: none;
+}
+
+/* TELEGRAM MANAGEMENT */
+
+.telegram-description {
+    color: #778398;
+    font-size: 14px;
+    margin-bottom: 20px;
+}
+
+.telegram-card {
+    background: white;
+    border: 1px solid #e5e9f0;
+    border-radius: 10px;
+    padding: 22px;
+    margin-bottom: 18px;
+}
+
+.telegram-card h3 {
+    margin-top: 0;
+    margin-bottom: 12px;
+}
+
+.telegram-card p {
+    color: #778398;
+    font-size: 13px;
+    margin: 10px 0;
+}
+
+.telegram-card a {
+    display: inline-block;
+    color: #315d96;
+    margin-top: 12px;
+    font-size: 14px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.telegram-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 25px;
+}
+
+#telegram-link-result {
+    margin-top: 15px;
+}
+
+#telegram-link-result p {
+    color: #778398;
+    font-size: 13px;
+    margin-top: 10px;
+}
+
+.telegram-card button {
+    margin-top: 10px;
+}
+
+#telegram-requests-table button {
+    margin: 3px;
+}
+
+@media (max-width: 600px) {
+    .telegram-card {
+        padding: 16px;
+    }
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 850px) {
+
+    .sidebar {
+        width: 200px;
+    }
+
+    .main-content {
+        padding: 20px;
+    }
+
+    .stats-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 600px) {
+
+    .dashboard {
+        flex-direction: column;
+    }
+
+    .sidebar {
+        width: 100%;
+        padding: 15px;
+    }
+
+    .brand {
+        padding: 5px 10px 15px;
+    }
+
+    .menu {
+        flex-direction: row;
+        overflow-x: auto;
+    }
+
+    .menu-item {
+        white-space: nowrap;
+        width: auto;
+    }
+
+    .sidebar-footer {
+        margin-top: 15px;
+    }
+
+    .main-content {
+        padding: 18px 12px;
+    }
+
+    .topbar h1 {
+        font-size: 22px;
+    }
+}

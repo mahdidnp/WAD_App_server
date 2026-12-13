@@ -1,0 +1,393 @@
+
+{% load static %}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Main User Dashboard | WAD</title>
+
+    <link rel="stylesheet"
+          href="{% static 'css/dashboards/main_user.css' %}">
+</head>
+
+<body>
+
+<div class="dashboard">
+
+    <aside class="sidebar">
+
+        <div class="brand">
+            <h2>WAD</h2>
+            <span>Management System</span>
+        </div>
+
+        <nav class="menu">
+
+            <button class="menu-item active"
+                    data-section="devices">
+                Devices
+            </button>
+
+            <button class="menu-item"
+                    data-section="users">
+                Users
+            </button>
+
+            <button class="menu-item"
+                    data-section="device-assignment">
+                Device Assignment
+            </button>
+
+            <button class="menu-item"
+                    data-section="caretaker-assignment">
+                Caretaker Assignment
+            </button>
+
+            <button class="menu-item"
+                    data-section="requests-notifications">
+                Requests and Notifications
+            </button>
+
+            <button class="menu-item" data-section="telegram">
+                Telegram Management
+            </button>
+
+        </nav>
+
+        <div class="sidebar-footer">
+            <button id="logout-button" class="logout-button">
+                Log out
+            </button>
+        </div>
+
+    </aside>
+
+
+    <main class="main-content">
+
+        <header class="topbar">
+            <div>
+                <h1 id="page-title">Devices</h1>
+                <p id="welcome-message">Loading account...</p>
+            </div>
+        </header>
+
+        <div id="notification" class="notification hidden"></div>
+
+
+        <!-- DEVICES -->
+
+        <section id="devices-section" class="content-section active">
+
+            <div class="section-header">
+                <h2>Devices</h2>
+                <button id="refresh-devices" class="secondary-button">
+                    Refresh
+                </button>
+            </div>
+
+            <div class="stats-grid">
+
+                <div class="stat-card">
+                    <span>Total devices</span>
+                    <strong id="total-devices">0</strong>
+                </div>
+
+                <div class="stat-card">
+                    <span>Configured</span>
+                    <strong id="configured-devices">0</strong>
+                </div>
+
+                <div class="stat-card">
+                    <span>Unconfigured</span>
+                    <strong id="unconfigured-devices">0</strong>
+                </div>
+
+            </div>
+
+            <div class="table-container">
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Device ID</th>
+                            <th>Name</th>
+                            <th>Configuration</th>
+                            <th>Assigned User</th>
+                            <th>Last Seen</th>
+                            <th>Threshold</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="devices-table">
+                        <tr>
+                            <td colspan="6">Loading devices...</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+            </div>
+
+        </section>
+
+
+        <!-- USERS -->
+
+        <section id="users-section" class="content-section">
+
+            <div class="section-header">
+                <h2>Users</h2>
+                <button id="refresh-users" class="secondary-button">
+                    Refresh
+                </button>
+            </div>
+
+            <div class="table-container">
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Account ID</th>
+                            <th>Username</th>
+                            <th>Email</th>
+                            <th>Role</th>
+                            <th>Shift Status</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="users-table">
+                        <tr>
+                            <td colspan="5">Loading users...</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+            </div>
+
+        </section>
+
+
+        <!-- DEVICE ASSIGNMENT -->
+
+        <section id="device-assignment-section"
+                 class="content-section">
+
+            <h2>Device Assignment</h2>
+
+            <div class="form-card">
+
+                <h3>Assign device to End User</h3>
+
+                <form id="device-assignment-form">
+
+                    <div class="form-group">
+                        <label for="assignment-device">
+                            Device
+                        </label>
+
+                        <select id="assignment-device" required>
+                            <option value="">Select a configured device</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="assignment-user">
+                            End User
+                        </label>
+
+                        <select id="assignment-user" required>
+                            <option value="">Select an End User</option>
+                        </select>
+                    </div>
+
+                    <button type="submit" class="primary-button">
+                        Assign Device
+                    </button>
+
+                </form>
+
+            </div>
+
+            <h3>Current Device Assignments</h3>
+
+            <div class="table-container">
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Device ID</th>
+                            <th>Device Name</th>
+                            <th>Assigned User</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="device-assignments-table">
+                        <tr>
+                            <td colspan="4">Loading assignments...</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+            </div>
+
+        </section>
+
+
+        <!-- CARETAKER ASSIGNMENT -->
+
+        <section id="caretaker-assignment-section"
+                 class="content-section">
+
+            <h2>Caretaker Assignment</h2>
+
+            <div class="form-card">
+
+                <h3>Assign Caretaker to End User</h3>
+
+                <form id="caretaker-assignment-form">
+
+                    <div class="form-group">
+                        <label for="caretaker-select">
+                            Caretaker
+                        </label>
+
+                        <select id="caretaker-select" required>
+                            <option value="">Select a Caretaker</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="caretaker-end-user-select">
+                            End User
+                        </label>
+
+                        <select id="caretaker-end-user-select" required>
+                            <option value="">Select an End User</option>
+                        </select>
+                    </div>
+
+                    <button type="submit" class="primary-button">
+                        Assign Caretaker
+                    </button>
+
+                </form>
+
+            </div>
+
+            <h3>Current Caretaker Assignments</h3>
+
+            <div class="table-container">
+
+                <table>
+                    <thead>
+                        <tr>
+                            <th>End User</th>
+                            <th>Caretaker</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="caretaker-assignments-table">
+                        <tr>
+                            <td colspan="3">Loading assignments...</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+            </div>
+
+        </section>
+
+        <!-- TELEGRAM MANAGEMENT -->
+            
+        <section id="telegram-section" class="content-section">
+        
+            <div class="section-header">
+                <h2>Telegram Management</h2>
+            
+                <button id="refresh-telegram"
+                        class="secondary-button">
+                    Refresh
+                </button>
+            </div>
+        
+            <div class="form-card telegram-card">
+            
+                <h3>Link Telegram Account</h3>
+            
+                <p>
+                    Generate a Telegram linking link immediately.
+                </p>
+            
+                <button id="link-telegram"
+                        class="primary-button">
+                    Link Telegram
+                </button>
+            
+                <div id="telegram-link-result"></div>
+            
+            </div>
+        
+            <h3>My Linked Telegram Accounts</h3>
+        
+            <div id="telegram-accounts" class="telegram-list">
+                <p>Loading Telegram accounts...</p>
+            </div>
+        
+        </section>
+
+        <!-- REQUESTS AND NOTIFICATIONS -->
+
+        <section id="requests-notifications-section"
+                 class="content-section">
+
+            <div class="section-header">
+                <h2>Requests and Notifications</h2>
+            
+                <button id="refresh-telegram-requests"
+                        class="secondary-button">
+                    Refresh
+                </button>
+            </div>
+        
+            <p class="telegram-description">
+                Review Telegram account addition and removal requests.
+            </p>
+        
+            <div class="table-container">
+            
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Username</th>
+                            <th>Account ID</th>
+                            <th>Action</th>
+                            <th>Requested At</th>
+                            <th>Decision</th>
+                        </tr>
+                    </thead>
+                
+                    <tbody id="telegram-requests-table">
+                        <tr>
+                            <td colspan="5">Loading requests...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            
+            </div>
+        
+        </section>
+
+    </main>
+
+</div>
+
+<script src="{% static 'js/api.js' %}"></script>
+<script src="{% static 'js/dashboards/main_user.js' %}"></script>
+
+</body>
+</html>

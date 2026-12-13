@@ -38,19 +38,3 @@ def _retry_notification(task, device_id, text, notification_log, error, countdow
     )
 
 """Side-effect-free Celery task used by the performance test command."""
-
-
-
-
-
-@shared_task(ignore_result=False)
-def performance_probe_task(enqueued_at: float):
-    """Return queue wait and execution time without touching application data."""
-    started_at = time.time()
-    # Keep the task intentionally small: this measures worker scheduling and
-    # dispatch overhead rather than a particular application workload.
-    finished_at = time.time()
-    return {
-        "queue_wait_ms": max(0.0, (started_at - float(enqueued_at)) * 1000.0),
-        "runtime_ms": (finished_at - started_at) * 1000.0,
-    }

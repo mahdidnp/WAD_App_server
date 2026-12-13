@@ -128,6 +128,22 @@ main { flex: 1; padding: 40px 0; }
 }
 .field input:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 
+.field select {
+    padding: 10px 12px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 1rem;
+    font-family: inherit;
+    width: 100%;
+}
+
+.field select:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
 .errors {
     list-style: none;
     color: var(--danger);

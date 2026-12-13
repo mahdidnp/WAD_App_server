@@ -1,0 +1,147 @@
+
+{% load static %}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>End User Dashboard | WAD</title>
+
+    <link rel="stylesheet"
+          href="{% static 'css/dashboards/main_user.css' %}">
+
+    <link rel="stylesheet"
+          href="{% static 'css/dashboards/end_user.css' %}">
+</head>
+
+<body>
+
+<div class="dashboard">
+
+    <aside class="sidebar">
+
+        <div class="brand">
+            <h2>WAD</h2>
+            <span>End User Portal</span>
+        </div>
+
+        <nav class="menu">
+            <button class="menu-item active" data-section="my-devices">
+                My Devices
+            </button>
+
+            <button class="menu-item" data-section="telegram">
+                Telegram
+            </button>
+        </nav>
+
+        <div class="sidebar-footer">
+            <button id="logout-button" class="logout-button">
+                Log out
+            </button>
+        </div>
+
+    </aside>
+
+    <main class="main-content">
+
+        <header class="topbar">
+            <div>
+                <h1 id="page-title">My Devices</h1>
+                <p id="welcome-message">Loading account...</p>
+            </div>
+        </header>
+
+        <div id="notification" class="notification hidden"></div>
+
+        <section id="my-devices-section"
+                 class="content-section active">
+
+            <div class="section-header">
+                <h2>My Devices</h2>
+
+                <button id="refresh-devices"
+                        class="secondary-button">
+                    Refresh
+                </button>
+            </div>
+
+            <div class="stats-grid">
+
+                <div class="stat-card">
+                    <span>Total Devices</span>
+                    <strong id="total-devices">0</strong>
+                </div>
+
+                <div class="stat-card">
+                    <span>Configured</span>
+                    <strong id="configured-devices">0</strong>
+                </div>
+
+                <div class="stat-card">
+                    <span>Unconfigured</span>
+                    <strong id="unconfigured-devices">0</strong>
+                </div>
+
+            </div>
+
+            <div id="devices-container" class="device-grid">
+                <p>Loading devices...</p>
+            </div>
+
+        </section>
+
+        <!-- TELEGRAM -->
+
+        <section id="telegram-section" class="content-section">
+        
+            <div class="section-header">
+                <h2>Telegram Management</h2>
+            
+                <button id="refresh-telegram"
+                        class="secondary-button">
+                    Refresh
+                </button>
+            </div>
+        
+            <div class="form-card telegram-card">
+            
+                <h3>Link Telegram Account</h3>
+            
+                <p>
+                    Submit a request to link a Telegram account.
+                    Main User approval is required.
+                </p>
+            
+                <button id="link-telegram"
+                        class="primary-button">
+                    Link Telegram
+                </button>
+            
+            </div>
+        
+            <h3>My Linked Telegram Accounts</h3>
+        
+            <div id="telegram-accounts" class="telegram-list">
+                <p>Loading Telegram accounts...</p>
+            </div>
+        
+            <h3>My Telegram Requests</h3>
+        
+            <div id="telegram-request-history" class="telegram-list">
+                <p>Loading requests...</p>
+            </div>
+        
+        </section>
+
+    </main>
+
+</div>
+
+<script src="{% static 'js/api.js' %}"></script>
+<script src="{% static 'js/dashboards/end_user.js' %}"></script>
+
+</body>
+</html>

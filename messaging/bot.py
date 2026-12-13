@@ -1,237 +1,57 @@
-import json
 import logging
-
-from django.core.cache import cache
-from django.db import transaction
+from django.db import transaction, IntegrityError
 from django.utils import timezone
-
-from devices.models import Account, Device, PairingCode
-from .models import TelegramLinkToken
+from .models import TelegramAccount, TelegramAccountRequest
 from .providers import telegram as tg
 
 log = logging.getLogger(__name__)
 
-ADD_KEYBOARD = {"keyboard": [["➕ Link Device"]], "resize_keyboard": True}
-
-
-def _link_token(chat_id, token):
-    """
-    Link a Telegram chat to an existing Account
-    using a one-time TelegramLinkToken.
-    """
-
+def _link_approved_request(chat_id, token):
+    message = None
     try:
         with transaction.atomic():
-            link_token = (
-                TelegramLinkToken.objects
-                .select_for_update()
-                .filter(token=token)
-                .first()
-            )
+            req = TelegramAccountRequest.objects.select_for_update().filter(
+                link_token=token,
+                action=TelegramAccountRequest.Action.ADD,
+                status=TelegramAccountRequest.Status.APPROVED,
+                expires_at__gt=timezone.now(),
+            ).first()
 
-            if not link_token:
-                tg.send_message(
-                    chat_id,
-                    "❌ Invalid linking token. Generate a new link from your dashboard."
-                )
-                return
+            if not req:
+                message = "This Telegram linking link is invalid, expired, or has already been used. Generate a new link from your WAD dashboard if your request is still approved."
+            elif TelegramAccount.objects.filter(chat_id=chat_id).exists():
+                message = "This Telegram account is already linked to a WAD account."
+            else:
+                TelegramAccount.objects.create(account=req.account, chat_id=chat_id)
+                req.status = TelegramAccountRequest.Status.FULFILLED
+                req.fulfilled_at = timezone.now()
+                req.link_token = None
+                req.expires_at = None
+                req.save(update_fields=["status", "fulfilled_at", "link_token", "expires_at"])
+                message = "Telegram account successfully linked to your WAD account. This approval has now been fulfilled."
+    except IntegrityError:
+        # The unique chat_id constraint also protects against simultaneous link attempts.
+        message = "This Telegram account is already linked to a WAD account."
 
-            if link_token.used_at is not None:
-                tg.send_message(
-                    chat_id,
-                    "❌ This linking token has already been used."
-                )
-                return
-
-            if link_token.expires_at <= timezone.now():
-                tg.send_message(
-                    chat_id,
-                    "❌ This linking token has expired. Generate a new one."
-                )
-                return
-
-            account = (
-                Account.objects
-                .select_for_update()
-                .get(pk=link_token.account_id)
-            )
-
-            # Prevent another account from using an already-linked chat.
-            existing = (
-                Account.objects
-                .filter(telegram_chat_id=chat_id)
-                .exclude(pk=account.pk)
-                .exists()
-            )
-
-            if existing:
-                tg.send_message(
-                    chat_id,
-                    "❌ This Telegram account is already linked to another account."
-                )
-                return
-
-            account.telegram_chat_id = chat_id
-            account.save(update_fields=["telegram_chat_id"])
-
-            link_token.used_at = timezone.now()
-            link_token.save(update_fields=["used_at"])
-
-            # Consume the one-time token.
-            link_token.delete()
-
-        tg.send_message(
-            chat_id,
-            "✅ Telegram successfully linked to your account!",
-            reply_markup=ADD_KEYBOARD,
-        )
-
-    except Account.DoesNotExist:
-        log.exception("Account missing during Telegram linking.")
-        tg.send_message(
-            chat_id,
-            "❌ The associated application account no longer exists."
-        )
-
-    except Exception:
-        log.exception("Telegram account linking failed.")
-        tg.send_message(
-            chat_id,
-            "❌ Could not complete Telegram linking."
-        )
-
-
+    tg.send_message(chat_id, message)
 
 def handle_update(update: dict):
-    """Entry point. Called by runbot for every Telegram update."""
-    msg = update.get("message")
-    if not msg:
+    message = update.get("message") or {}
+    if not message:
         return
-
-    chat_id = msg["chat"]["id"]
-    text = (msg.get("text") or "").strip()
-    account = Account.objects.filter(telegram_chat_id=chat_id).first()
-
-    # /start [payload]
+    chat_id = message.get("chat", {}).get("id")
+    text = (message.get("text") or "").strip()
+    if not chat_id:
+        return
     if text.startswith("/start"):
         payload = text[len("/start"):].strip()
         if payload.startswith("link_"):
-            _link_token(chat_id, payload[5:])
+            _link_approved_request(chat_id, payload[5:])
         else:
-            _start(chat_id, account)
+            tg.send_message(chat_id, "WAD notifications bot. To link this Telegram account, submit an add-account request in your WAD dashboard and wait for Main Client approval.")
         return
-
-    if not account:
-        tg.send_message(
-            chat_id,
-            "Link your web account first (dashboard → Link Telegram)."
-        )
-        return
-
-    # Check whether the bot is waiting for a device name.
-    pending_code = cache.get(f"pending_device_name:{chat_id}")
-
-    if pending_code:
-        if text in ("/cancel", "Cancel"):
-            cache.delete(f"pending_device_name:{chat_id}")
-            tg.send_message(chat_id, "Device linking cancelled.")
-            return
-
-        _complete_claim(account, chat_id, pending_code, text)
-        return
-
-    if text in ("/linkdevice", "/add", "➕ Link Device"):
-        tg.send_message(
-            chat_id,
-            "Send the 8-digit code from your device's setup page."
-        )
-        return
-
-    if len(text) == 8 and text.isdigit():
-        _claim(account, chat_id, text)
-        return
-
-    tg.send_message(
-        chat_id,
-        "Send /linkdevice to link a device.",
-        reply_markup=ADD_KEYBOARD
-    )
-
-    # tg.send_message(chat_id, "✅ Telegram linked. Tap Link Device.", reply_markup=ADD_KEYBOARD)
-
-def _claim(account, chat_id, code):
-    # Rate limit: 5 attempts per 10 minutes per Telegram chat.
-    rk = f"rl:claim:{chat_id}"
-
-    try:
-        n = cache.incr(rk)
-    except ValueError:
-        cache.set(rk, 1, timeout=600)
-        n = 1
-
-    if n > 5:
-        tg.send_message(
-            chat_id,
-            "Too many attempts. Try again in 10 minutes."
-        )
-        return
-
-    # Temporarily save the pairing code.
-    cache.set(
-        f"pending_device_name:{chat_id}",
-        code,
-        timeout=600,
-    )
-
-    tg.send_message(
-        chat_id,
-        "What would you like to name this device?\n\n"
-        "Send /cancel to cancel."
-    )
-
-def _complete_claim(account, chat_id, code, device_name):
-
-    if not device_name or len(device_name) > 100:
-        tg.send_message(
-            chat_id,
-            "Please enter a device name between 1 and 100 characters."
-        )
-        return
-
-    try:
-        from devices.command_service import request_claim
-
-        command = request_claim(
-            account,
-            code,
-            notification_chat_id=chat_id,
-            device_name=device_name,
-        )
-
-        cache.delete(f"pending_device_name:{chat_id}")
-
-    except ValueError as exc:
-        tg.send_message(chat_id, f"❌ {exc}")
-        cache.delete(f"pending_device_name:{chat_id}")
-        return
-
-    except Exception:
-        log.exception(
-            "Failed to create CLAIM command for code=%s",
-            code,
-        )
-        tg.send_message(
-            chat_id,
-            "❌ Could not process the claim request."
-        )
-        cache.delete(f"pending_device_name:{chat_id}")
-        return
-
-    tg.send_message(
-        chat_id,
-        (
-            f"Claim request sent for device: {device_name}.\n"
-            "Waiting for the device to confirm. "
-            "You will receive another message when the result is available."
-        ),
-    )
+    linked = TelegramAccount.objects.filter(chat_id=chat_id).exists()
+    if linked:
+        tg.send_message(chat_id, "This Telegram account is linked to WAD. Device notifications will be delivered according to caretaker assignments and active shifts.")
+    else:
+        tg.send_message(chat_id, "This Telegram account is not linked. Submit an add-account request in the WAD web application and wait for Main Client approval.")
