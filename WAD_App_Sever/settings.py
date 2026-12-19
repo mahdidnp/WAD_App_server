@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'rest_framework',
     'rest_framework.authtoken',
+    'channels',
     'api',
     'messaging',
     'devices',
@@ -81,6 +82,16 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'WAD_App_Sever.wsgi.application'
 
+ASGI_APPLICATION = 'WAD_App_Sever.asgi.application'
+
+# Django Channels
+# In-memory channel layer keeps HTTP and WebSocket in the same process
+# (served by Daphne), which is what the device provisioning flow relies on.
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels.layers.InMemoryChannelLayer",
+    },
+}
 
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
@@ -217,3 +228,31 @@ REST_FRAMEWORK = {
         "anon": "30/min",
     },
 }
+
+# Device password hashing
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher",
+]
+
+# Device registration
+DEVICE_REGISTRATION_KEY = os.environ.get(
+    "DEVICE_REGISTRATION_KEY", ""
+)
+
+# Device token expiration
+DEVICE_ACCESS_TOKEN_LIFETIME = 60 * 60  # 1 hour
+
+DEVICE_REFRESH_TOKEN_LIFETIME = 7 * 24 * 60 * 60  # 7 days
+
+# Separate JWT signing key
+DEVICE_JWT_SECRET = os.environ.get(
+    "DEVICE_JWT_SECRET",
+    SECRET_KEY,
+)
+
+DEVICE_CREDENTIAL_ENCRYPTION_KEY = os.environ.get(
+    "DEVICE_CREDENTIAL_ENCRYPTION_KEY",
+    ""
+)

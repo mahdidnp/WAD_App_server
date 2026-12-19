@@ -15,9 +15,16 @@ urlpatterns = [
     path("users/<int:account_id>/profile/", views.UserProfileView.as_view(), name="api-user-profile"),
 
     path("admin/users/", views.MainClientUsersView.as_view(), name="api-main-users"),
-    
-    path("admin/devices/provision/", views.DeviceProvisionView.as_view(), name="api-device-provision"),
-    
+
+
+    path("admin/devices/pending/", views.DeviceApprovalView.as_view(), name="api-pending-devices"),
+
+    path("admin/devices/<str:device_id>/approve/", views.DeviceApprovalView.as_view(),name="api-device-approve"),
+
+    path("admin/devices/<str:device_id>/reject/", views.DeviceRejectionView.as_view(), name="api-device-reject"),
+
+    path("device/login/", views.DeviceLoginView.as_view(), name="api-device-login"),
+
     path("admin/devices/<str:device_id>/", views.DeviceDetailAdminView.as_view(), name="api-device-admin-detail"),
     
     path("admin/devices/<str:device_id>/assign/", views.DeviceAssignmentView.as_view(), name="api-device-assign"),
@@ -61,4 +68,10 @@ urlpatterns = [
     path("admin/threshold-requests/", views.ThresholdApprovalView.as_view(), name="api-threshold-requests"),
     
     path("admin/threshold-requests/<int:request_id>/review/", views.ThresholdApprovalView.as_view(), name="api-threshold-review"),
+
+    path("admin/users/", views.MainClientUsersView.as_view(), name="api-main-users"),
+
+    path("device/login/", views.DeviceLoginView.as_view(), name="api-device-login"),
+
+    path("device/commands/<uuid:command_id>/identify-ack/", views.DeviceIdentifyAckView.as_view(), name="api-device-identify-ack"),
 ]

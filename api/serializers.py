@@ -8,13 +8,36 @@ class DeviceSerializer(serializers.ModelSerializer):
     owner_username = serializers.CharField(source="owner.user.username", read_only=True, allow_null=True)
     class Meta:
         model = Device
-        fields = ("id", "device_id", "name", "owner", "owner_username", "configured", "last_seen_at", "distance_threshold")
+        fields = (
+            "id",
+            "device_id",
+            "name", "owner",
+            "owner_username",
+            "configured",
+            "last_seen_at",
+            "distance_threshold",
+            "mac_address",
+            "reported_name",
+            "firmware_version",
+            "registration_status",
+            "workflow_status")
+
         read_only_fields = ("id", "configured", "last_seen_at")
 
 class CommandSerializer(serializers.ModelSerializer):
     class Meta:
         model = DeviceCommand
-        fields = ("command_id", "device", "command", "payload", "status", "created_at", "completed_at", "acknowledgment", "error_message")
+        fields = (
+            "command_id",
+            "device",
+            "command", 
+            "payload",
+            "status",
+            "created_at",
+            "completed_at",
+            "acknowledgment",
+            "error_message")
+
         read_only_fields = fields
 
 class TelegramAccountSerializer(serializers.ModelSerializer):
@@ -26,5 +49,13 @@ class TelegramAccountSerializer(serializers.ModelSerializer):
 class TelegramRequestSerializer(serializers.ModelSerializer):
     class Meta:
         model = TelegramAccountRequest
-        fields = ("id", "action", "status", "telegram_account", "created_at", "reviewed_at", "fulfilled_at")
+        fields = (
+            "id",
+            "action",
+            "status",
+            "telegram_account",
+            "created_at",
+            "reviewed_at",
+            "fulfilled_at")
+
         read_only_fields = fields

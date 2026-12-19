@@ -32,6 +32,83 @@ class Device(models.Model):
     claimed_at = models.DateTimeField(null=True, blank=True)
     configured = models.BooleanField(default=False, db_index=True)
 
+    # Device registration lifecycle
+    class RegistrationStatus(models.TextChoices):
+        PENDING = "PENDING", "Pending approval"
+        APPROVED = "APPROVED", "Approved"
+        REVOKED = "REVOKED", "Revoked"
+
+    class WorkflowStatus(models.TextChoices):
+        PENDING_APPROVAL = "PENDING_APPROVAL", "Pending approval"
+        APPROVED = "APPROVED", "Approved"
+        PROVISIONING = "PROVISIONING", "Provisioning"
+        CONFIGURED = "CONFIGURED", "Configured"
+        RECONFIGURATION_PENDING = "RECONFIGURATION_PENDING", "Reconfiguration pending"
+        RECONFIGURATION_COMMAND_PENDING = "RECONFIGURATION_COMMAND_PENDING", "Reconfiguration command pending"
+
+    registration_status = models.CharField(
+        max_length=16,
+        choices=RegistrationStatus.choices,
+        default=RegistrationStatus.REVOKED,
+        db_index=True,
+    )
+
+    mac_address = models.CharField(
+        max_length=17,
+        blank=True,
+    )
+
+    reported_name = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+    )
+
+    workflow_status = models.CharField(
+        max_length=40,
+        choices=WorkflowStatus.choices,
+        default=WorkflowStatus.PENDING_APPROVAL,
+        db_index=True,
+    )
+
+    last_registration_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    reconfiguration_requested_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    reconfiguration_approved_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    firmware_version = models.CharField(
+        max_length=32,
+        blank=True,
+    )
+
+    registered_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    approved_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    approved_by = models.ForeignKey(
+        Account,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="approved_devices",
+    )
+
     # Legacy credential field. Keep until existing authentication
     # code has been migrated and this field is confirmed unused.
     credential_hash = models.CharField(max_length=128, blank=True)
@@ -61,7 +138,42 @@ class Device(models.Model):
         db_index=True,
     )
 
+    # Hash of the temporary token used by the provisioning WebSocket.
+    provisioning_token_hash = models.CharField(
+        max_length=64,
+        blank=True,
+        db_index=True,
+    )
+    
+    provisioning_token_expires_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
     credentials_created_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    # Temporary credential delivery
+    provisioning_password_encrypted = models.TextField(
+        blank=True,
+    )
+
+    provisioning_expires_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    # One-time token used to authenticate the device's provisioning WebSocket.
+    provisioning_token = models.CharField(
+        max_length=64,
+        unique=True,
+        null=True,
+        blank=True,
+    )
+
+    credentials_acknowledged_at = models.DateTimeField(
         null=True,
         blank=True,
     )
@@ -91,6 +203,14 @@ class Device(models.Model):
             models.Index(fields=["owner"], name="dev_owner_idx"),
         ]
 
+        constraints = [
+            models.UniqueConstraint(
+                fields=["mac_address"],
+                condition=~Q(mac_address=""),
+                name="unique_nonempty_device_mac",
+            ),
+        ]
+
     def __str__(self):
         return self.device_id
 
@@ -114,6 +234,83 @@ class Device(models.Model):
         )
 
 
+class DeviceRefreshToken(models.Model):
+    """
+    Stores hashed refresh tokens for ESP32 devices.
+    The original refresh token is only stored on the device.
+    """
+
+    device = models.ForeignKey(
+        Device,
+        on_delete=models.CASCADE,
+        related_name="refresh_tokens",
+    )
+
+    # SHA-256 hash of the original refresh token
+    token_hash = models.CharField(
+        max_length=64,
+        unique=True,
+    )
+
+    # Identifies tokens belonging to the same login session.
+    # Useful for detecting refresh-token reuse.
+    family_id = models.UUIDField(
+        default=uuid.uuid4,
+        db_index=True,
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+    )
+
+    expires_at = models.DateTimeField(
+        db_index=True,
+    )
+
+    last_used_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    revoked_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    # Points to the replacement token after rotation.
+    replaced_by = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="previous_tokens",
+    )
+
+    class Meta:
+        db_table = "device_refresh_tokens"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["device", "expires_at"],
+                name="dev_refresh_exp_idx",
+            ),
+            models.Index(
+                fields=["family_id", "revoked_at"],
+                name="dev_refresh_family_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Refresh token for {self.device.device_id}"
+
+    @property
+    def is_active(self):
+        return (
+            self.revoked_at is None
+            and self.expires_at > timezone.now()
+        )
+
+
 def device_command_expiry():
     return timezone.now() + timedelta(minutes=2)
 
@@ -126,6 +323,7 @@ class DeviceCommand(models.Model):
         TRACKING_OFF = "TRACKING_OFF", "Tracking off"
         IDENTIFY = "IDENTIFY", "Identify device"
         CUSTOM = "CUSTOM", "Custom"
+        RECONFIGURE = "RECONFIGURE", "Reconfigure device"
 
     class Status(models.TextChoices):
         PENDING = "PENDING", "Pending"

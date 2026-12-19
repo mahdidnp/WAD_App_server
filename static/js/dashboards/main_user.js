@@ -12,6 +12,7 @@ document.addEventListener("DOMContentLoaded", () => {
         devices: "Devices",
         users: "Users",
         telegram: "Telegram Management",
+        "device-requests": "Device Requests",
         "device-assignment": "Device Assignment",
         "caretaker-assignment": "Caretaker Assignment",
         "requests-notifications": "Requests and Notifications",
@@ -187,6 +188,10 @@ document.addEventListener("DOMContentLoaded", () => {
             loadDevices();
         }
 
+        if (sectionName === "device-requests") {
+            loadDeviceRequests();
+        }
+
         if (sectionName === "users") {
             loadUsers();
         }
@@ -311,6 +316,218 @@ document.addEventListener("DOMContentLoaded", () => {
     $("refresh-devices").addEventListener(
         "click",
         loadDevices
+    );
+
+
+    // --------------------------------------------------
+    // DEVICE REGISTRATION AND RECONFIGURATION
+    // --------------------------------------------------
+
+
+    let pendingApprovalDeviceId = null;
+
+    async function loadDeviceRequests() {
+        setLoading("device-requests-table", 6);
+
+        try {
+            const response = await API.get("/admin/devices/pending/");
+
+            // Supports either a plain array or a paginated/wrapped response.
+            const devices = Array.isArray(response)
+                ? response
+                : response.devices || response.results || [];
+
+            renderDeviceRequests(devices);
+
+        } catch (error) {
+            showErrorInTable(
+                "device-requests-table",
+                6,
+                error.message
+            );
+
+            showNotification(error.message, "error");
+        }
+    }
+
+
+    function renderDeviceRequests(devices) {
+        const tbody = $("device-requests-table");
+
+        tbody.replaceChildren();
+
+        if (!devices.length) {
+            setEmpty(
+                "device-requests-table",
+                6,
+                "No device requests or devices awaiting provisioning."
+            );
+            return;
+        }
+
+        devices.forEach(device => {
+            const row = document.createElement("tr");
+
+            const deviceId = device.device_id || "";
+            const configured = Boolean(device.configured);
+            const registrationStatus = device.registration_status || "";
+            const workflowStatus = device.workflow_status || "";
+
+            row.appendChild(makeCell(deviceId));
+            row.appendChild(makeCell(device.mac_address || "-"));
+            row.appendChild(makeCell(
+                device.reported_name || device.name || "-"
+            ));
+            row.appendChild(makeCell(device.firmware_version || "-"));
+
+            const statusCell = makeCell(
+                workflowStatus || registrationStatus || "-"
+            );
+
+            row.appendChild(statusCell);
+
+            const actionCell = document.createElement("td");
+
+            const isNewRegistration =
+                !configured &&
+                (registrationStatus === "PENDING" ||
+                 registrationStatus === "APPROVED");
+
+            const isReconfiguration =
+                configured &&
+                workflowStatus === "RECONFIGURATION_PENDING";
+
+            if (isNewRegistration || isReconfiguration) {
+                const identifyButton = makeButton(
+                    "Identify",
+                    "secondary-button",
+                    () => identifyDevice(deviceId)
+                );
+
+                const approveButton = makeButton(
+                    isReconfiguration
+                        ? "Approve reconfiguration"
+                        : "Approve",
+                    "primary-button",
+                    () => openApproveModal(deviceId)
+                );
+
+                const rejectButton = makeButton(
+                    "Reject",
+                    "danger-button",
+                    () => rejectDevice(deviceId)
+                );
+
+                actionCell.append(
+                    identifyButton,
+                    document.createTextNode(" "),
+                    approveButton,
+                    document.createTextNode(" "),
+                    rejectButton,
+                );
+
+            } else {
+                actionCell.textContent = "No action available";
+            }
+
+            row.appendChild(actionCell);
+            tbody.appendChild(row);
+        });
+    }
+
+
+    async function openApproveModal(deviceId) {
+        pendingApprovalDeviceId = deviceId;
+
+        const nameInput = $("approve-name-input");
+        if (nameInput) nameInput.value = "";
+
+        const modal = $("approve-modal");
+        if (modal) modal.classList.remove("hidden");
+    }
+
+
+    $("approve-cancel").addEventListener("click", () => {
+        pendingApprovalDeviceId = null;
+        $("approve-modal").classList.add("hidden");
+    });
+
+
+    $("approve-confirm").addEventListener("click", async () => {
+        const deviceId = pendingApprovalDeviceId;
+        const nameInput = $("approve-name-input");
+        const name = nameInput ? nameInput.value.trim() : "";
+
+        if (!deviceId) {
+            $("approve-modal").classList.add("hidden");
+            return;
+        }
+
+        if (!name) {
+            showNotification("Please enter a device name.", "error");
+            return;
+        }
+
+        try {
+            const result = await API.post(
+                `/admin/devices/${encodeURIComponent(deviceId)}/approve/`,
+                { name }
+            );
+
+            showNotification(
+                result.detail || `Device ${deviceId} approved and provisioned.`
+            );
+
+            $("approve-modal").classList.add("hidden");
+            pendingApprovalDeviceId = null;
+
+            await loadDeviceRequests();
+            await loadDevices();
+
+        } catch (error) {
+            showNotification(error.message, "error");
+        }
+    });
+
+
+    async function identifyDevice(deviceId) {
+        try {
+            await API.post(
+                `/devices/${encodeURIComponent(deviceId)}/commands/`,
+                { command: "IDENTIFY" }
+            );
+            showNotification(`Identify command sent to device ${deviceId}.`);
+        } catch (error) {
+            showNotification(error.message, "error");
+        }
+    }
+
+
+    async function rejectDevice(deviceId) {
+        if (!confirm(`Reject the registration request for device ${deviceId}?`)) {
+            return;
+        }
+
+        try {
+            const result = await API.post(
+                `/admin/devices/${encodeURIComponent(deviceId)}/reject/`,
+                {}
+            );
+
+            showNotification(result.detail || `Device ${deviceId} rejected.`);
+
+            await loadDeviceRequests();
+            await loadDevices();
+
+        } catch (error) {
+            showNotification(error.message, "error");
+        }
+    }
+
+
+    $("refresh-device-requests").addEventListener(
+        "click",
+        loadDeviceRequests
     );
 
 

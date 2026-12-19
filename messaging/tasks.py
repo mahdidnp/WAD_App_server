@@ -1,8 +1,9 @@
 import logging
 import requests
 from celery import shared_task
+from devices.models import Device, DeviceCommand
 from django.utils import timezone
-from devices.models import Account, CaretakerAssignment, Device, DeviceCommand
+from users.models import Account, CaretakerAssignment
 from .models import NotificationLog, TelegramAccount
 from .providers import telegram as tg
 

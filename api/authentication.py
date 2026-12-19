@@ -16,11 +16,11 @@ class DeviceCredentialAuthentication(BaseAuthentication):
         import base64
         try:
             raw = base64.b64decode(header.split(" ", 1)[1]).decode()
-            device_username, secret = raw.split(":", 1)
+            device_username, secret = raw.rsplit(":", 1)
         except Exception:
             raise AuthenticationFailed("Invalid device credentials.")
-        device = next((d for d in Device.objects.filter(configured=True).only("id", "device_id", "credential_hash") if normalize_device_username(d.device_id) == device_username.lower()), None)
-        if not device or not device.credential_hash or not check_password(secret, device.credential_hash):
+        device = next((d for d in Device.objects.filter(configured=True).only("id", "device_id", "device_password_hash") if normalize_device_username(d.device_id) == normalize_device_username(device_username)), None)
+        if not device or not device.device_password_hash or not check_password(secret, device.device_password_hash):
             raise AuthenticationFailed("Invalid device credentials.")
         device.last_seen_at = timezone.now()
         device.save(update_fields=["last_seen_at", "updated_at"])

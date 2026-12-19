@@ -444,3 +444,101 @@ tbody tr:last-child td {
         font-size: 22px;
     }
 }
+
+/* DEVICE REQUESTS */
+
+.section-description {
+    color: #778398;
+    font-size: 13px;
+    margin-top: -12px;
+    margin-bottom: 18px;
+}
+
+#device-requests-table button {
+    white-space: nowrap;
+}
+
+#device-requests-table td {
+    vertical-align: middle;
+}
+
+.device-credentials {
+    background: white;
+    border: 1px solid #dce2eb;
+    border-radius: 10px;
+    padding: 24px;
+    margin-top: 25px;
+    max-width: 650px;
+}
+
+.device-credentials h3 {
+    margin: 0 0 10px;
+}
+
+.device-credentials p {
+    color: #778398;
+    font-size: 13px;
+    margin-bottom: 18px;
+}
+
+.credential-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 15px;
+    padding: 12px 0;
+    border-bottom: 1px solid #edf0f4;
+    font-size: 13px;
+}
+
+.credential-item code {
+    font-family: monospace;
+    overflow-wrap: anywhere;
+    text-align: right;
+}
+
+.device-credentials button {
+    margin-top: 18px;
+}
+
+@media (max-width: 600px) {
+    .credential-item {
+        flex-direction: column;
+    }
+
+    .credential-item code {
+        text-align: left;
+    }
+}
+
+
+/* APPROVE MODAL */
+
+.modal {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.modal.hidden {
+    display: none;
+}
+
+.modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+}
+
+.modal-card {
+    position: relative;
+    background: white;
+    border-radius: 10px;
+    padding: 26px;
+    min-width: 360px;
+    max-width: 90%;
+    box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.35);
+}
