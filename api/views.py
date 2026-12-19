@@ -1439,6 +1439,7 @@ class MainClientUsersView(APIView):
                 "email": account.user.email,
                 "role": account.role,
                 "shift_active": account.shift_active,
+                "pending_deactivation": account.pending_deactivation,
             }
             for account in qs
         ])

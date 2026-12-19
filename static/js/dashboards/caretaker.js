@@ -168,6 +168,11 @@ document.addEventListener("DOMContentLoaded", () => {
         loadDashboard
     );
 
+    $("caretaker-shift-toggle").addEventListener(
+        "click",
+        toggleCaretakerShift
+    );
+
     $("refresh-end-users").addEventListener(
         "click",
         loadDashboard
@@ -191,17 +196,41 @@ document.addEventListener("DOMContentLoaded", () => {
             devices.filter(device => device.configured).length;
 
         const active = caretaker.shift_active;
+        const pending = caretaker.pending_deactivation;
 
         $("shift-status").textContent =
-            active ? "Active" : "Inactive";
+            pending
+                ? "Deactivation Pending"
+                : active
+                    ? "Active"
+                    : "Inactive";
 
         $("shift-status").className =
-            `shift-status ${active ? "active" : "inactive"}`;
-
+            `shift-status ${
+                pending ? "pending" : active ? "active" : "inactive"
+            }`;
+        
         $("shift-description").textContent =
-            active
-                ? "Your caretaker shift is currently active."
-                : "Your caretaker shift is currently inactive.";
+            pending
+                ? "Your deactivation request is waiting for Main User approval."
+                : active
+                    ? "Your availability is currently active."
+                    : "Your availability is currently inactive.";
+        
+        const toggle = $("caretaker-shift-toggle");
+        
+        toggle.disabled = false;
+        
+        if (pending) {
+            toggle.textContent = "Cancel Deactivation Request";
+            toggle.className = "primary-button";
+        } else if (active) {
+            toggle.textContent = "Deactivate Availability";
+            toggle.className = "danger-button";
+        } else {
+            toggle.textContent = "Activate Availability";
+            toggle.className = "primary-button";
+        }
 
         const container = $("overview-users");
         container.replaceChildren();
@@ -235,6 +264,62 @@ document.addEventListener("DOMContentLoaded", () => {
 
             container.appendChild(card);
         });
+    }
+
+    async function toggleCaretakerShift() {
+        const caretaker = state.dashboard?.caretaker;
+
+        if (!caretaker) return;
+
+        const pending = caretaker.pending_deactivation;
+        const active = caretaker.shift_active;
+
+        let action;
+
+        if (pending) {
+            action = "activate";
+        } else if (active) {
+            action = "deactivate";
+        } else {
+            action = "activate";
+        }
+
+        const messages = {
+            activate: "Activate your caretaker availability?",
+            deactivate: "Request deactivation of your caretaker availability.",
+        };
+
+        if (!confirm(messages[action])) return;
+
+        const button = $("caretaker-shift-toggle");
+        button.disabled = true;
+
+        try {
+            const result = await API.post("/caretaker/shift/", {
+                action: action,
+            });
+
+            if (result.pending) {
+                showNotification(
+                    "Deactivation request sent. Your availability remains active until approval."
+                );
+            } else if (result.shift_active) {
+                showNotification(
+                    pending
+                        ? "Deactivation request cancelled."
+                        : "Your availability is now active."
+                );
+            } else {
+                showNotification("Your availability is now inactive.");
+            }
+
+            await loadDashboard();
+
+        } catch (error) {
+            showNotification(error.message, "error");
+        } finally {
+            button.disabled = false;
+        }
     }
 
     // --------------------------------------------------

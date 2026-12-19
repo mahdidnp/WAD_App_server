@@ -95,15 +95,26 @@
 
             <div class="shift-card">
                 <div>
-                    <h3>Shift Status</h3>
-                    <p id="shift-description">Loading shift status...</p>
+                    <h3>Availability Status</h3>
+                    <p id="shift-description">Loading availability status...</p>
                 </div>
-
-                <span id="shift-status" class="shift-status">
-                    Unknown
-                </span>
+            
+                <div class="shift-controls">
+                    <span id="shift-status" class="shift-status">
+                        Unknown
+                    </span>
+                
+                    <button
+                        type="button"
+                        id="caretaker-shift-toggle"
+                        class="primary-button"
+                        disabled
+                    >
+                        Loading...
+                    </button>
+                </div>
             </div>
-
+            
             <h3>Assigned End Users</h3>
 
             <div id="overview-users" class="user-grid">

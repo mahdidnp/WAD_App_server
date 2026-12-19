@@ -101,3 +101,20 @@
         flex-direction: column;
     }
 }
+
+.shift-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.shift-status.pending {
+    background: #fff3cd;
+    color: #856404;
+}
+
+#caretaker-shift-toggle:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}

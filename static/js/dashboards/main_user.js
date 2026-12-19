@@ -585,11 +585,17 @@ document.addEventListener("DOMContentLoaded", () => {
                     : "Caretaker"
             ));
 
-            row.appendChild(makeCell(
-                user.role === "CARETAKER"
-                    ? (user.shift_active ? "Active" : "Inactive")
-                    : "N/A"
-            ));
+            let status = "N/A";
+
+            if (user.role === "CARETAKER") {
+                if (user.pending_deactivation) {
+                    status = "Deactivation Pending";
+                } else {
+                    status = user.shift_active ? "Active" : "Inactive";
+                }
+            }
+
+            row.appendChild(makeCell(status));
 
             tbody.appendChild(row);
 
