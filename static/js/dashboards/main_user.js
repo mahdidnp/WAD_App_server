@@ -6,6 +6,7 @@ document.addEventListener("DOMContentLoaded", () => {
     users: [],
     caretakerAssignments: [],
     telegramRequests: [],
+    caretakerDeactivationRequests: [],
     };
 
     const titles = {
@@ -585,17 +586,17 @@ document.addEventListener("DOMContentLoaded", () => {
                     : "Caretaker"
             ));
 
-            let status = "N/A";
+            let shiftStatus = "N/A";
 
             if (user.role === "CARETAKER") {
                 if (user.pending_deactivation) {
-                    status = "Deactivation Pending";
+                    shiftStatus = "Deactivation Pending";
                 } else {
-                    status = user.shift_active ? "Active" : "Inactive";
+                    shiftStatus = user.shift_active ? "Active" : "Inactive";
                 }
             }
 
-            row.appendChild(makeCell(status));
+            row.appendChild(makeCell(shiftStatus));
 
             tbody.appendChild(row);
 
@@ -1007,28 +1008,26 @@ document.addEventListener("DOMContentLoaded", () => {
     // --------------------------------------------------
 
     async function loadTelegramRequests() {
-        const tbody = $("telegram-requests-table");
-
         setLoading("telegram-requests-table", 5);
+        setLoading("caretaker-deactivation-requests-table", 4);
 
         try {
-            const result = await API.get("/admin/telegram-requests/");
+            const [telegramResult, deactivationResult] =
+                await Promise.all([
+                    API.get("/admin/telegram-requests/"),
+                    API.get("/admin/caretaker-deactivations/")
+                ]);
 
-            state.telegramRequests = result.requests || [];
+            state.telegramRequests = telegramResult.requests || [];
+            state.caretakerDeactivationRequests = deactivationResult || [];
 
             renderTelegramRequests();
+            renderCaretakerDeactivationRequests();
 
         } catch (error) {
-            showErrorInTable(
-                "telegram-requests-table",
-                5,
-                error.message
-            );
-
             showNotification(error.message, "error");
         }
     }
-
 
     function renderTelegramRequests() {
         const tbody = $("telegram-requests-table");
@@ -1088,6 +1087,37 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
+    function renderCaretakerDeactivationRequests() {
+    const tbody = $("caretaker-deactivation-requests-table");
+    tbody.replaceChildren();
+
+    const requests = state.caretakerDeactivationRequests;
+
+    if (!requests.length) {
+        setEmpty(
+            "caretaker-deactivation-requests-table",
+            3,
+            "No pending caretaker deactivation notifications."
+        );
+        return;
+    }
+
+    requests.forEach(item => {
+        const row = document.createElement("tr");
+
+        row.appendChild(makeCell(item.username));
+
+        row.appendChild(makeCell(
+            item.assigned_end_users?.join(", ") || "-"
+        ));
+
+        row.appendChild(makeCell(
+            item.message || "Caretaker deactivation is pending."
+        ));
+
+        tbody.appendChild(row);
+    });
+}
 
     async function reviewTelegramRequest(requestId, decision) {
         const confirmation = decision === "APPROVE"

@@ -186,13 +186,17 @@
                 <div id="telegram-accounts"></div>
                 <div id="telegram-link-result"></div>
             </section>
-
-            <!-- REQUESTS & NOTIFICATIONS (telegram approvals) -->
+            
+            <!-- REQUESTS & NOTIFICATIONS -->
             <section id="requests-notifications-section" class="content-section">
                 <div class="section-header">
                     <h2>Requests &amp; Notifications</h2>
-                    <button type="button" id="refresh-telegram-requests" class="primary-button">Refresh</button>
+                    <button type="button" id="refresh-telegram-requests" class="primary-button">
+                        Refresh
+                    </button>
                 </div>
+            
+                <!-- Telegram Requests -->
                 <div class="table-container">
                     <table>
                         <thead>
@@ -205,6 +209,25 @@
                             </tr>
                         </thead>
                         <tbody id="telegram-requests-table"></tbody>
+                    </table>
+                </div>
+            
+                <!-- Caretaker Deactivation Requests -->
+                <div class="section-header" style="margin-top: 30px;">
+                    <h2>Caretaker Deactivation Requests</h2>
+                </div>
+            
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Caretaker</th>
+                                <th>Assigned End Users</th>
+                                <th>Status</th>
+                                <th>Decision</th>
+                            </tr>
+                        </thead>
+                        <tbody id="caretaker-deactivation-requests-table"></tbody>
                     </table>
                 </div>
             </section>

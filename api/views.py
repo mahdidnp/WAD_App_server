@@ -1026,68 +1026,174 @@ class CaretakerAssignmentsView(APIView):
 
 class PendingDeactivationView(APIView):
     permission_classes = [IsMainClient]
+
     def get(self, request):
-        qs = Account.objects.filter(role=Account.Role.CARETAKER, pending_deactivation=True).select_related("user")
-        return Response([{"account_id": a.pk, "username": a.user.username, "assigned_end_user_ids": list(CaretakerAssignment.objects.filter(caretaker=a).values_list("end_user_id", flat=True))} for a in qs])
+        qs = Account.objects.filter(
+            role=Account.Role.CARETAKER,
+            pending_deactivation=True
+        ).select_related("user")
+
+        results = []
+
+        for caretaker in qs:
+            end_users = CaretakerAssignment.objects.filter(
+                caretaker=caretaker
+            ).select_related("end_user__user")
+
+            results.append({
+                "account_id": caretaker.pk,
+                "username": caretaker.user.username,
+                "assigned_end_users": [
+                    assignment.end_user.user.username
+                    for assignment in end_users
+                ],
+            })
+
+        return Response(results)
+
     def post(self, request, caretaker_id):
-        caretaker = Account.objects.filter(pk=caretaker_id, role=Account.Role.CARETAKER, pending_deactivation=True).first()
-        if not caretaker: raise ValidationError("Pending deactivation request not found.")
         approve = request.data.get("approve")
-        if not isinstance(approve, bool): raise ValidationError("approve must be a JSON boolean.")
-        if approve:
-            caretaker.shift_active = False
+
+        if not isinstance(approve, bool):
+            raise ValidationError("approve must be a JSON boolean.")
+
+        with transaction.atomic():
+            caretaker = Account.objects.select_for_update().filter(
+                pk=caretaker_id,
+                role=Account.Role.CARETAKER,
+                pending_deactivation=True
+            ).first()
+
+            if not caretaker:
+                raise ValidationError(
+                    "Pending deactivation request not found."
+                )
+
+            if approve:
+                caretaker.shift_active = False
+
             caretaker.pending_deactivation = False
-        else:
-            caretaker.pending_deactivation = False
-        caretaker.save(update_fields=["shift_active", "pending_deactivation"])
-        return Response({"approved": approve, "shift_active": caretaker.shift_active})
+
+            caretaker.save(update_fields=[
+                "shift_active",
+                "pending_deactivation"
+            ])
+
+        return Response({
+            "approved": approve,
+            "shift_active": caretaker.shift_active,
+            "pending_deactivation": False
+        })
 
 class CaretakerShiftView(APIView):
     permission_classes = [IsAuthenticated]
     def post(self, request):
         account = account_for(request.user)
+    
         if account.role != Account.Role.CARETAKER:
             raise PermissionDenied("Caretaker account required.")
+    
         action = request.data.get("action")
+    
         if action not in ("activate", "deactivate"):
             raise ValidationError("action must be activate or deactivate.")
+    
         with transaction.atomic():
             account = Account.objects.select_for_update().get(pk=account.pk)
+    
             if action == "deactivate" and not account.shift_active:
                 raise ValidationError("Your caretaker shift is not active.")
-            assigned_ids = set(CaretakerAssignment.objects.filter(caretaker=account).values_list("end_user_id", flat=True))
-            # Serialize shift transitions for overlapping End User assignments.
-            list(Account.objects.select_for_update().filter(pk__in=assigned_ids).order_by("pk"))
+    
+            assigned_ids = set(
+                CaretakerAssignment.objects.filter(
+                    caretaker=account
+                ).values_list("end_user_id", flat=True)
+            )
+    
+            list(
+                Account.objects.select_for_update()
+                .filter(pk__in=assigned_ids)
+                .order_by("pk")
+            )
+    
             if action == "activate":
                 account.shift_active = True
                 account.pending_deactivation = False
-                account.save(update_fields=["shift_active", "pending_deactivation"])
-                # New coverage can satisfy previously pending departures.
-                pending = Account.objects.select_for_update().filter(role=Account.Role.CARETAKER, pending_deactivation=True).exclude(pk=account.pk)
+                account.save(update_fields=[
+                    "shift_active", "pending_deactivation"
+                ])
+    
+                pending = Account.objects.select_for_update().filter(
+                    role=Account.Role.CARETAKER,
+                    pending_deactivation=True
+                ).exclude(pk=account.pk)
+    
                 for leaving in pending:
-                    leaving_ids = set(CaretakerAssignment.objects.filter(caretaker=leaving).values_list("end_user_id", flat=True))
-                    covered = set(CaretakerAssignment.objects.filter(end_user_id__in=leaving_ids, caretaker__shift_active=True).exclude(caretaker=leaving).values_list("end_user_id", flat=True))
+                    leaving_ids = set(
+                        CaretakerAssignment.objects.filter(
+                            caretaker=leaving
+                        ).values_list("end_user_id", flat=True)
+                    )
+    
+                    covered = set(
+                        CaretakerAssignment.objects.filter(
+                            end_user_id__in=leaving_ids,
+                            caretaker__shift_active=True
+                        ).exclude(
+                            caretaker=leaving
+                        ).values_list("end_user_id", flat=True)
+                    )
+    
                     if leaving_ids.issubset(covered):
                         leaving.shift_active = False
                         leaving.pending_deactivation = False
-                        leaving.save(update_fields=["shift_active", "pending_deactivation"])
+                        leaving.save(update_fields=[
+                            "shift_active", "pending_deactivation"
+                        ])
+    
                 return Response({"shift_active": True})
-
-            other_active_ids = set(CaretakerAssignment.objects.filter(
-                end_user_id__in=assigned_ids, caretaker__shift_active=True
-            ).exclude(caretaker=account).values_list("end_user_id", flat=True))
+    
+            other_active_ids = set(
+                CaretakerAssignment.objects.filter(
+                    end_user_id__in=assigned_ids,
+                    caretaker__shift_active=True
+                ).exclude(
+                    caretaker=account
+                ).values_list("end_user_id", flat=True)
+            )
+    
             uncovered = sorted(assigned_ids - other_active_ids)
+    
             if not uncovered:
                 account.shift_active = False
                 account.pending_deactivation = False
-                account.save(update_fields=["shift_active", "pending_deactivation"])
+                account.save(update_fields=[
+                    "shift_active", "pending_deactivation"
+                ])
+    
                 return Response({"deactivated": True})
+    
+            # Avoid creating duplicate notifications for an existing request.
+            already_pending = account.pending_deactivation
+    
             account.pending_deactivation = True
             account.save(update_fields=["pending_deactivation"])
-        from messaging.tasks import notify_main_user_deactivation_task
-        notify_main_user_deactivation_task.delay(account.pk, uncovered)
-        return Response({"deactivated": False, "pending": True, "uncovered_end_user_ids": uncovered}, status=202)
-
+    
+        if not already_pending:
+            from messaging.tasks import notify_main_user_deactivation_task
+    
+            notify_main_user_deactivation_task.delay(
+                account.pk,
+                uncovered
+            )
+    
+        return Response({
+            "deactivated": False,
+            "pending": True,
+            "shift_active": True,
+            "pending_deactivation": True,
+            "uncovered_end_user_ids": uncovered
+        }, status=202)
 
 class TelegramRequestView(APIView):
     """Telegram management for the authenticated WAD account.
