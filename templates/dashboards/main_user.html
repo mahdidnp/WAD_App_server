@@ -22,6 +22,7 @@
                 <button type="button" class="menu-item" data-section="device-assignment">Device Assignment</button>
                 <button type="button" class="menu-item" data-section="caretaker-assignment">Caretaker Assignment</button>
                 <button type="button" class="menu-item" data-section="telegram">Telegram</button>
+                <button type="button" class="menu-item" data-section="recorded-voices">Recorded Voices</button>
                 <button type="button" class="menu-item" data-section="requests-notifications">Requests &amp; Notifications</button>
             </nav>
             <div class="sidebar-footer">
@@ -185,6 +186,30 @@
                 <p class="telegram-description">Link Telegram accounts to receive device notifications.</p>
                 <div id="telegram-accounts"></div>
                 <div id="telegram-link-result"></div>
+            </section>
+
+            <!-- RECORDED VOICES -->
+            <section id="recorded-voices-section" class="content-section">
+            
+                <div class="section-header">
+                    <h2>Recorded Voices</h2>
+                
+                    <button
+                        type="button"
+                        id="refresh-recorded-voices"
+                        class="primary-button">
+                        Refresh
+                    </button>
+                </div>
+            
+                <p class="section-description">
+                    Voice recordings received from your devices.
+                </p>
+            
+                <div id="recorded-voices-list" class="recorded-voices-list">
+                    <p>Loading recordings...</p>
+                </div>
+            
             </section>
             
             <!-- REQUESTS & NOTIFICATIONS -->

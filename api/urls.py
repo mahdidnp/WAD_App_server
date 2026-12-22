@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from django.urls import path, include
 
 urlpatterns = [
     path("auth/token/", views.LoginTokenView.as_view(), name="api-token"),
@@ -74,4 +75,6 @@ urlpatterns = [
     path("device/login/", views.DeviceLoginView.as_view(), name="api-device-login"),
 
     path("device/commands/<uuid:command_id>/identify-ack/", views.DeviceIdentifyAckView.as_view(), name="api-device-identify-ack"),
+
+    path("recorded-voices/", include("recorded_voices.urls")),
 ]

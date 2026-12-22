@@ -7,6 +7,7 @@ document.addEventListener("DOMContentLoaded", () => {
     caretakerAssignments: [],
     telegramRequests: [],
     caretakerDeactivationRequests: [],
+    recordings: [],
     };
 
     const titles = {
@@ -16,6 +17,7 @@ document.addEventListener("DOMContentLoaded", () => {
         "device-requests": "Device Requests",
         "device-assignment": "Device Assignment",
         "caretaker-assignment": "Caretaker Assignment",
+        "recorded-voices": "Recorded Voices",
         "requests-notifications": "Requests and Notifications",
     };
 
@@ -207,6 +209,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (sectionName === "telegram") {
             loadMyTelegramData();
+        }
+
+        if (sectionName === "recorded-voices") {
+            loadRecordedVoices();
         }
 
         if (sectionName === "requests-notifications") {
@@ -1278,6 +1284,194 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+
+    async function loadRecordedVoices() {
+        const container = $("recorded-voices-list");
+    
+        container.replaceChildren(
+            makeElement("p", "Loading recordings...")
+        );
+    
+        try {
+            const recordings = await API.get("/recorded-voices/");
+        
+            state.recordings = recordings;
+        
+            renderRecordedVoices();
+        
+        } catch (error) {
+            container.replaceChildren(
+                makeElement("p", error.message)
+            );
+        
+            showNotification(error.message, "error");
+        }
+    }
+    
+    
+    function formatFileSize(bytes) {
+        if (!bytes) return "0 KB";
+    
+        if (bytes < 1024 * 1024) {
+            return `${(bytes / 1024).toFixed(1)} KB`;
+        }
+    
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+    
+    
+    function renderRecordedVoices() {
+        const container = $("recorded-voices-list");
+    
+        container.replaceChildren();
+    
+        if (!state.recordings.length) {
+            container.appendChild(
+                makeElement("p", "No voice recordings received yet.")
+            );
+            return;
+        }
+    
+        state.recordings.forEach(recording => {
+            const card = makeElement(
+                "div",
+                "",
+                "recorded-voice-card"
+            );
+        
+            const title = makeElement(
+                "h3",
+                recording.original_filename || "Voice recording"
+            );
+        
+            const sender = makeElement(
+                "p",
+                `Device: ${recording.device_name || recording.device_id}`
+            );
+        
+            const date = makeElement(
+                "p",
+                `Received: ${formatDate(recording.received_at)}`
+            );
+        
+            const size = makeElement(
+                "p",
+                `Size: ${formatFileSize(recording.file_size)}`
+            );
+        
+            const audio = document.createElement("audio");
+            audio.controls = true;
+            audio.hidden = true;
+        
+            let audioBlob = null;
+            let loadingPromise = null;
+        
+            async function getAudioBlob() {
+                if (audioBlob) return audioBlob;
+            
+                if (loadingPromise) return loadingPromise;
+            
+                loadingPromise = (async () => {
+                    const token = API.getToken();
+                
+                    const response = await fetch(
+                        `${API_BASE_URL}${recording.play_url}`,
+                        {
+                            headers: {
+                                "Authorization": `Token ${token}`,
+                            },
+                        }
+                    );
+                
+                    if (response.status === 401) {
+                        API.clearToken();
+                        window.location.href = APP_URLS.login;
+                        throw new Error("Your session has expired.");
+                    }
+                
+                    if (!response.ok) {
+                        throw new Error("Unable to load recording.");
+                    }
+                
+                    audioBlob = await response.blob();
+                
+                    return audioBlob;
+                })();
+            
+                try {
+                    return await loadingPromise;
+                } finally {
+                    loadingPromise = null;
+                }
+            }
+        
+            const playButton = makeButton(
+                "Load and Play",
+                "primary-button",
+                async () => {
+                    try {
+                        if (!audio.src) {
+                            const blob = await getAudioBlob();
+                        
+                            audio.src = URL.createObjectURL(blob);
+                            audio.hidden = false;
+                        }
+                    
+                        await audio.play();
+                    
+                    } catch (error) {
+                        showNotification(error.message, "error");
+                    }
+                }
+            );
+        
+            const downloadButton = makeButton(
+                "Download",
+                "secondary-button",
+                async () => {
+                    try {
+                        const blob = await getAudioBlob();
+                        const url = URL.createObjectURL(blob);
+                    
+                        const link = document.createElement("a");
+                        link.href = url;
+                        link.download =
+                            recording.original_filename || "recording";
+                    
+                        document.body.appendChild(link);
+                        link.click();
+                        link.remove();
+                    
+                        setTimeout(() => {
+                            URL.revokeObjectURL(url);
+                        }, 30000);
+                    
+                    } catch (error) {
+                        showNotification(error.message, "error");
+                    }
+                }
+            );
+        
+            card.append(
+                title,
+                sender,
+                date,
+                size,
+                playButton,
+                downloadButton,
+                audio
+            );
+        
+            container.appendChild(card);
+        });
+    }
+    
+    
+    $("refresh-recorded-voices").addEventListener(
+        "click",
+        loadRecordedVoices
+    );
+    
 
     $("link-telegram").addEventListener(
         "click",

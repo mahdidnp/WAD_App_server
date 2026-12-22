@@ -542,3 +542,40 @@ tbody tr:last-child td {
     max-width: 90%;
     box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.35);
 }
+
+/* RECORDED VOICES */
+
+.recorded-voices-list {
+    display: grid;
+    grid-template-columns: repeat(
+        auto-fill,
+        minmax(280px, 1fr)
+    );
+    gap: 18px;
+}
+
+.recorded-voice-card {
+    background: white;
+    border: 1px solid #e5e9f0;
+    border-radius: 10px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.recorded-voice-card h3 {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.recorded-voice-card p {
+    color: #778398;
+    font-size: 13px;
+}
+
+.recorded-voice-card audio {
+    width: 100%;
+    margin-top: 8px;
+}

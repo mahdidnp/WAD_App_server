@@ -51,6 +51,8 @@ INSTALLED_APPS = [
     'messaging',
     'devices',
     'users',
+    'recorded_voices',
+
 ]
 
 MIDDLEWARE = [
