@@ -25,6 +25,11 @@ urlpatterns = [
     path("admin/devices/<str:device_id>/reject/", views.DeviceRejectionView.as_view(), name="api-device-reject"),
 
     path("device/login/", views.DeviceLoginView.as_view(), name="api-device-login"),
+    path("auth/login/", views.DeviceLoginView.as_view(), name="api-device-auth-login"),
+    path("auth/forgot-password/", views.DevicePasswordRecoveryRequestView.as_view(), name="api-device-password-recovery"),
+    path("provision/credentials/<str:device_id>/", views.DeviceProvisioningCredentialsView.as_view(), name="api-device-provision-credentials"),
+    path("provision/credentials/<str:device_id>/ack/", views.DeviceCredentialAcknowledgmentView.as_view(), name="api-device-provision-ack"),
+    path("auth/refresh/", views.DeviceRefreshTokenView.as_view(), name="api-device-refresh"),
 
     path("admin/devices/<str:device_id>/", views.DeviceDetailAdminView.as_view(), name="api-device-admin-detail"),
     
@@ -71,10 +76,6 @@ urlpatterns = [
     path("admin/threshold-requests/<int:request_id>/review/", views.ThresholdApprovalView.as_view(), name="api-threshold-review"),
 
     path("admin/users/", views.MainClientUsersView.as_view(), name="api-main-users"),
-
-    path("device/login/", views.DeviceLoginView.as_view(), name="api-device-login"),
-
-    path("device/commands/<uuid:command_id>/identify-ack/", views.DeviceIdentifyAckView.as_view(), name="api-device-identify-ack"),
 
     path("recorded-voices/", include("recorded_voices.urls")),
 ]

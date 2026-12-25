@@ -23,7 +23,7 @@ from rest_framework.authtoken.models import Token
 from devices.models import Device, DeviceCommand, DeviceTelemetry, DeviceRefreshToken, ThresholdChangeRequest, VoiceRecording
 from users.models import Account, CaretakerAssignment
 from messaging.models import TelegramAccount, TelegramAccountRequest
-from .authentication import DeviceCredentialAuthentication, normalize_device_username
+from .authentication import DeviceCredentialAuthentication, generate_device_username
 from .permissions import IsMainClient
 from .serializers import DeviceSerializer, CommandSerializer, TelegramAccountSerializer, TelegramRequestSerializer
 from django.db import IntegrityError
@@ -129,10 +129,7 @@ class DeviceApprovalView(APIView):
         devices = Device.objects.filter(
             Q(registration_status=Device.RegistrationStatus.PENDING)
             | Q(workflow_status=Device.WorkflowStatus.RECONFIGURATION_PENDING)
-            | Q(
-                registration_status=Device.RegistrationStatus.APPROVED,
-                configured=False
-            )
+
         )
 
         return Response({
@@ -193,7 +190,12 @@ class DeviceApprovalView(APIView):
             # INITIAL REGISTRATION
             # ------------------------------------------
             if not device.configured:
-            
+
+                if not device.name.strip():
+                    raise ValidationError({
+                        "name": "The Main User must provide a device name when approving registration."
+                    })
+
                 if (
                     device.registration_status
                     != Device.RegistrationStatus.PENDING
@@ -242,71 +244,51 @@ class DeviceApprovalView(APIView):
                         status=status.HTTP_409_CONFLICT,
                     )
 
-                # Generate the device's permanent credentials.
+                # Approve and issue a one-time provisioning token.
+                # Credentials are generated once and retained encrypted until ACK.
+                from cryptography.fernet import Fernet
+                import base64
+
                 password = secrets.token_urlsafe(32)
                 password_hash = make_password(password)
+                generated_username = generate_device_username(device.device_id)
+                provisioning_token = secrets.token_urlsafe(32)
+                encryption_material = (settings.DEVICE_CREDENTIAL_ENCRYPTION_KEY or settings.SECRET_KEY).encode()
+                encryption_key = base64.urlsafe_b64encode(hashlib.sha256(encryption_material).digest())
+                encrypted_password = Fernet(encryption_key).encrypt(password.encode()).decode()
 
-                normalized_username = normalize_device_username(
-                    device.device_id
-                )
-
-                device.registration_status = (
-                    Device.RegistrationStatus.APPROVED
-                )
-                device.workflow_status = (
-                    Device.WorkflowStatus.PROVISIONING
-                )
+                device.registration_status = Device.RegistrationStatus.APPROVED
+                device.workflow_status = Device.WorkflowStatus.PROVISIONING
                 device.approved_at = now
                 device.approved_by = account_for(request.user)
-
-                device.device_username = normalized_username
+                device.device_username = generated_username
                 device.device_password_hash = password_hash
-
-                # Keep compatibility with the existing HTTP Basic
-                # authentication class, which checks credential_hash.
                 device.credential_hash = password_hash
-
-                device.configured = True
+                device.configured = False
                 device.credentials_created_at = now
-                device.provisioning_expires_at = (
-                    now + timedelta(hours=24)
-                )
-
+                device.provisioning_token_hash = hash_device_token(provisioning_token)
+                device.provisioning_token_expires_at = now + timedelta(hours=24)
+                device.provisioning_expires_at = now + timedelta(hours=24)
+                device.provisioning_password_encrypted = encrypted_password
                 device.save(update_fields=[
-                    "name",
-                    "registration_status",
-                    "workflow_status",
-                    "approved_at",
-                    "approved_by",
-                    "device_username",
-                    "device_password_hash",
-                    "credential_hash",
-                    "configured",
-                    "credentials_created_at",
-                    "provisioning_expires_at",
-                    "updated_at",
+                    "name", "registration_status", "workflow_status", "approved_at",
+                    "approved_by", "device_username", "device_password_hash",
+                    "credential_hash", "configured", "credentials_created_at",
+                    "provisioning_token_hash", "provisioning_token_expires_at",
+                    "provisioning_expires_at", "provisioning_password_encrypted", "updated_at",
                 ])
 
-                # Send credentials through the EXISTING provisioning
-                # WebSocket. Do not open a second WebSocket.
                 event = {
-                    "type": "device.provision",
+                    "type": "device.registration_approved",
                     "device_id": device.device_id,
-                    "device_username": normalized_username,
-                    "password": password,
+                    "provisioning_token": provisioning_token,
                 }
-
-                transaction.on_commit(
-                    lambda: send_device_event(
-                        f"provision_{device.pk}",
-                        event,
-                    )
-                )
+                transaction.on_commit(lambda: send_device_event(f"register_{device.pk}", event))
 
                 return Response({
-                    "detail": "Device approved. Credentials sent through provisioning WebSocket.",
+                    "detail": "Device approved. Provisioning token sent through registration WebSocket.",
                     "device_id": device.device_id,
-                    "device_username": normalized_username,
+                    "device_username": generated_username,
                     "workflow_status": device.workflow_status,
                 })
 
@@ -374,228 +356,189 @@ class DeviceApprovalView(APIView):
         }, status=status.HTTP_201_CREATED)
 
 class DeviceBootstrapRegistrationView(APIView):
+    """Legacy HTTP registration endpoint intentionally disabled.
+
+    Initial registration now occurs exclusively through /ws/device/register/.
     """
-    Initial device registration and authenticated reconfiguration requests.
-
-    New devices:
-        Send MAC address and name.
-
-    Previously configured devices:
-        Must authenticate using their existing device credentials.
-    """
-
-    authentication_classes = [DeviceCredentialAuthentication]
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
+        return Response({
+            "detail": "Initial device registration must use the registration WebSocket.",
+            "websocket": "/ws/device/register/",
+        }, status=status.HTTP_410_GONE)
 
-        mac_address = str(
-            request.data.get("mac_address", "")
-        ).strip().lower()
 
-        name = str(
-            request.data.get("name", "")
-        ).strip()
+class DeviceProvisioningCredentialsView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
 
-        firmware_version = str(
-            request.data.get("firmware_version", "")
-        ).strip()
-
-        # ------------------------------------------
-        # VALIDATE INPUT
-        # ------------------------------------------
-
-        mac_pattern = (
-            r"^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$"
-        )
-
-        if not re.match(mac_pattern, mac_address):
-            raise ValidationError({
-                "mac_address": "A valid MAC address is required."
-            })
-
-        if not name or len(name) > 100:
-            raise ValidationError({
-                "name": "A device name is required (maximum 100 characters)."
-            })
-
-        if len(firmware_version) > 32:
-            raise ValidationError({
-                "firmware_version": "Maximum length is 32 characters."
-            })
-
-        # Use the MAC address as the initial device identifier.
-        device_id = mac_address
-        normalized_username = normalize_device_username(device_id)
-
+    def get(self, request, device_id):
+        from cryptography.fernet import Fernet
+        import base64
+        supplied_device_id = request.headers.get("X-Device-ID", "").strip().lower()
+        token = request.headers.get("X-Provisioning-Token", "")
+        if not supplied_device_id or not token or supplied_device_id != device_id.lower():
+            return Response({"detail": "Device ID and provisioning token are required."}, status=401)
+        now = timezone.now()
         with transaction.atomic():
-
-            device = (
-                Device.objects
-                .select_for_update()
-                .filter(mac_address=mac_address)
-                .first()
-            )
-
-            now = timezone.now()
-
-            # ------------------------------------------
-            # EXISTING DEVICE
-            # ------------------------------------------
-
-            if device:
-
-                authenticated_device = getattr(
-                    request.user,
-                    "device",
-                    None,
-                )
-
-                # A configured device must prove possession
-                # of its existing credentials.
-                if device.configured:
-
-                    if (
-                        authenticated_device is None
-                        or authenticated_device.pk != device.pk
-                    ):
-                        raise PermissionDenied(
-                            "This device must authenticate before requesting reconfiguration."
-                        )
-
-                    # Prevent duplicate reconfiguration requests.
-                    if device.workflow_status in [
-                        Device.WorkflowStatus.RECONFIGURATION_PENDING,
-                        Device.WorkflowStatus.RECONFIGURATION_COMMAND_PENDING,
-                    ]:
-                        return Response({
-                            "registered": True,
-                            "reconfiguration_requested": True,
-                            "detail": "A reconfiguration request is already being processed.",
-                            "workflow_status": device.workflow_status,
-                        }, status=status.HTTP_200_OK)
-
-                    device.reported_name = name
-                    device.firmware_version = firmware_version
-                    device.last_registration_at = now
-                    device.reconfiguration_requested_at = now
-                    device.workflow_status = (
-                        Device.WorkflowStatus.RECONFIGURATION_PENDING
-                    )
-
-                    device.save(update_fields=[
-                        "reported_name",
-                        "firmware_version",
-                        "last_registration_at",
-                        "reconfiguration_requested_at",
-                        "workflow_status",
-                        "updated_at",
-                    ])
-
-                    return Response({
-                        "registered": True,
-                        "reconfiguration_requested": True,
-                        "detail": "Reconfiguration request submitted for approval.",
-                        "workflow_status": device.workflow_status,
-                    }, status=status.HTTP_202_ACCEPTED)
-
-                # An unconfigured device may repeat its initial
-                # registration request without creating duplicates.
-                if (
-                    device.registration_status
-                    == Device.RegistrationStatus.PENDING
-                ):
-                    # Rotate the temporary token on every repeated registration.
-                    # Only its SHA-256 digest is persisted.
-                    provisioning_token = secrets.token_urlsafe(32)
-                    provisioning_token_hash = hash_device_token(
-                        provisioning_token
-                    )
-                    provisioning_token_expires_at = (
-                        now + timedelta(hours=24)
-                    )
-
-                    device.reported_name = name
-                    device.name = name
-                    device.firmware_version = firmware_version
-                    device.last_registration_at = now
-                    device.provisioning_token_hash = provisioning_token_hash
-                    device.provisioning_token_expires_at = (
-                        provisioning_token_expires_at
-                    )
-                    device.provisioning_expires_at = (
-                        provisioning_token_expires_at
-                    )
-
-                    device.save(update_fields=[
-                        "reported_name",
-                        "name",
-                        "firmware_version",
-                        "last_registration_at",
-                        "provisioning_token_hash",
-                        "provisioning_token_expires_at",
-                        "provisioning_expires_at",
-                        "updated_at",
-                    ])
-
-                    return Response({
-                        "registered": True,
-                        "detail": "Registration is awaiting approval.",
-                        "device_id": device.device_id,
-                        "device_username": normalized_username,
-                        "provisioning_token": provisioning_token,
-                        "registration_status": device.registration_status,
-                    }, status=status.HTTP_200_OK)
-
-                return Response({
-                    "registered": False,
-                    "detail": "This device cannot currently register.",
-                    "registration_status": device.registration_status,
-                }, status=status.HTTP_409_CONFLICT)
-
-            # ------------------------------------------
-            # NEW DEVICE
-            # ------------------------------------------
-
+            device = Device.objects.select_for_update().filter(
+                device_id=device_id.lower(),
+                provisioning_token_hash=hash_device_token(token),
+                provisioning_token_expires_at__gt=now,
+                registration_status=Device.RegistrationStatus.APPROVED,
+                credentials_acknowledged_at__isnull=True,
+            ).first()
+            if not device:
+                return Response({"detail": "Invalid, expired, or already acknowledged provisioning token."}, status=401)
+            if not device.provisioning_password_encrypted:
+                return Response({"detail": "Provisioning credentials are unavailable."}, status=409)
+            encryption_material = (settings.DEVICE_CREDENTIAL_ENCRYPTION_KEY or settings.SECRET_KEY).encode()
+            encryption_key = base64.urlsafe_b64encode(hashlib.sha256(encryption_material).digest())
             try:
-                provisioning_token = secrets.token_urlsafe(32)
-                provisioning_token_hash = hash_device_token(
-                    provisioning_token
-                )
-                provisioning_token_expires_at = (
-                    now + timedelta(hours=24)
-                )
-                device = Device.objects.create(
-                    device_id=device_id,
-                    mac_address=mac_address,
-                    name=name,
-                    reported_name=name,
-                    firmware_version=firmware_version,
-                    configured=False,
-                    registration_status=Device.RegistrationStatus.PENDING,
-                    workflow_status=Device.WorkflowStatus.PENDING_APPROVAL,
-                    registered_at=now,
-                    last_registration_at=now,
-                    provisioning_token_hash=provisioning_token_hash,
-                    provisioning_token_expires_at=provisioning_token_expires_at,
-                    provisioning_expires_at=provisioning_token_expires_at,
-                )
+                password = Fernet(encryption_key).decrypt(device.provisioning_password_encrypted.encode()).decode()
+            except Exception:
+                return Response({"detail": "Stored provisioning credentials could not be decrypted."}, status=500)
+            return Response({
+                "status": "success", "device_id": device.device_id,
+                "username": device.device_username, "password": password,
+            })
 
-            except IntegrityError:
-                return Response(
-                    {"detail": "This device is already registered."},
-                    status=status.HTTP_409_CONFLICT,
-                )
+
+
+class DeviceCredentialAcknowledgmentView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request, device_id):
+        supplied_device_id = request.headers.get("X-Device-ID", "").strip().lower()
+        token = request.headers.get("X-Provisioning-Token", "")
+        if not supplied_device_id or supplied_device_id != device_id.lower() or not token:
+            return Response({"detail": "Device ID and provisioning token are required."}, status=401)
+        body_device_id = request.data.get("device_id", "")
+        if (not isinstance(body_device_id, str) or body_device_id.lower() != device_id.lower()
+                or request.data.get("status") != "credentials_received"):
+            raise ValidationError("Invalid credential acknowledgment.")
+        now = timezone.now()
+        with transaction.atomic():
+            token_hash = hash_device_token(token)
+            device = Device.objects.select_for_update().filter(
+                device_id=device_id.lower(),
+                registration_status=Device.RegistrationStatus.APPROVED,
+            ).filter(
+                Q(provisioning_token_hash=token_hash)
+                | Q(provisioning_ack_token_hash=token_hash)
+            ).first()
+            if not device:
+                return Response({"detail": "Invalid provisioning token."}, status=401)
+            if device.credentials_acknowledged_at is None:
+                if not device.provisioning_token_expires_at or device.provisioning_token_expires_at <= now:
+                    return Response({"detail": "Provisioning token expired."}, status=401)
+                device.credentials_acknowledged_at = now
+                device.provisioning_ack_token_hash = device.provisioning_token_hash
+                device.provisioning_token_hash = ""
+                device.provisioning_token_expires_at = None
+                device.provisioning_password_encrypted = ""
+                device.save(update_fields=[
+                    "credentials_acknowledged_at", "provisioning_ack_token_hash",
+                    "provisioning_token_hash", "provisioning_token_expires_at",
+                    "provisioning_password_encrypted", "updated_at",
+                ])
+        return Response({"status": "success", "message": "Credential delivery acknowledged"})
+
+
+
+class DevicePasswordRecoveryRequestView(APIView):
+    """Accept a device recovery request without disclosing account existence.
+
+    serial_number is intentionally not accessed or processed.
+    The actual credential recovery and delivery procedure remains separate.
+    """
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        device_id = request.data.get("device_id", "")
+        username = request.data.get("username", "")
+        device_type = request.data.get("device_type", "")
+        firmware_version = request.data.get("firmware_version", "")
+
+        # Do not read request.data["serial_number"].
+        if isinstance(device_id, str) and isinstance(username, str):
+            device = Device.objects.filter(
+                device_id=device_id.strip().lower(),
+                device_username=username.strip().lower(),
+                registration_status=Device.RegistrationStatus.APPROVED,
+                configured=True,
+            ).first()
+            if device:
+                # Optional metadata is checked only when supplied.
+                type_matches = not device_type or device_type == device.device_type
+                firmware_matches = not firmware_version or firmware_version == device.firmware_version
+                if type_matches and firmware_matches:
+                    device.password_recovery_requested_at = timezone.now()
+                    device.save(update_fields=["password_recovery_requested_at", "updated_at"])
+
+        # Same response for valid and invalid identifiers. Never return a password.
+        return Response({
+            "status": "pending",
+            "message": "Password recovery request received",
+        }, status=status.HTTP_202_ACCEPTED)
+
+
+class DeviceRefreshTokenView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        refresh_token = request.data.get("refresh_token", "")
+        if not refresh_token:
+            return Response({
+                "error_code": "REFRESH_TOKEN_INVALID",
+                "detail": "Refresh token is required.",
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        now = timezone.now()
+        digest = hash_device_token(refresh_token)
+        with transaction.atomic():
+            token_record = DeviceRefreshToken.objects.select_for_update().filter(
+                token_hash=digest,
+            ).select_related("device").first()
+            if not token_record:
+                return Response({
+                    "error_code": "REFRESH_TOKEN_INVALID",
+                    "detail": "Refresh token is invalid.",
+                }, status=status.HTTP_401_UNAUTHORIZED)
+            if token_record.revoked_at is not None:
+                return Response({
+                    "error_code": "REFRESH_TOKEN_REVOKED",
+                    "detail": "Refresh token has been revoked. Login is required.",
+                }, status=status.HTTP_401_UNAUTHORIZED)
+            if token_record.expires_at <= now:
+                return Response({
+                    "error_code": "REFRESH_TOKEN_EXPIRED",
+                    "detail": "Refresh token has expired. Login is required.",
+                }, status=status.HTTP_401_UNAUTHORIZED)
+            device = token_record.device
+            if not device.configured or device.registration_status != Device.RegistrationStatus.APPROVED:
+                return Response({
+                    "error_code": "DEVICE_NOT_AUTHORIZED",
+                    "detail": "Device is no longer authorized.",
+                }, status=status.HTTP_403_FORBIDDEN)
+
+            new_access = secrets.token_urlsafe(32)
+            device.access_token_hash = hash_device_token(new_access)
+            device.token_expires_at = now + timedelta(seconds=settings.DEVICE_ACCESS_TOKEN_LIFETIME)
+            device.save(update_fields=["access_token_hash", "token_expires_at", "updated_at"])
+            token_record.last_used_at = now
+            token_record.save(update_fields=["last_used_at"])
 
         return Response({
-            "registered": True,
-            "detail": "Device registration submitted for approval.",
-            "device_id": device.device_id,
-            "device_username": normalized_username,
-            "provisioning_token": provisioning_token,
-            "registration_status": device.registration_status,
-            "workflow_status": device.workflow_status,
-        }, status=status.HTTP_201_CREATED)
+            "status": "success", "access_token": new_access,
+            "token_type": "Bearer", "expires_in": settings.DEVICE_ACCESS_TOKEN_LIFETIME,
+        })
+
 
 class DeviceRejectionView(APIView):
     permission_classes = [IsMainClient]
@@ -610,12 +553,14 @@ class DeviceRejectionView(APIView):
         device.registration_status = Device.RegistrationStatus.REVOKED
         device.workflow_status = Device.WorkflowStatus.PENDING_APPROVAL
         device.provisioning_token_hash = ""
+        device.provisioning_ack_token_hash = ""
         device.provisioning_token_expires_at = None
         device.provisioning_expires_at = None
         device.save(update_fields=[
             "registration_status",
             "workflow_status",
             "provisioning_token_hash",
+            "provisioning_ack_token_hash",
             "provisioning_token_expires_at",
             "provisioning_expires_at",
             "updated_at",
@@ -804,7 +749,7 @@ class CommandCreateView(APIView):
                     ])
 
                 if is_identify and not device.configured:
-                    group_name = f"provision_{device.pk}"
+                    group_name = f"register_{device.pk}"
                     event_type = "device.identify"
                 else:
                     group_name = f"comms_{device.pk}"
@@ -1704,101 +1649,6 @@ class CaretakerDashboardView(APIView):
         })
 
 
-class DeviceIdentifyAckView(APIView):
-    """
-    HTTP acknowledgement for IDENTIFY received through
-    the pre-approval provisioning WebSocket.
-    """
-
-    authentication_classes = []
-    permission_classes = [AllowAny]
-
-    def post(self, request, command_id):
-        provisioning_token = request.headers.get(
-            "X-Provisioning-Token",
-            "",
-        )
-
-        if not provisioning_token:
-            return Response(
-                {"detail": "Provisioning token required."},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
-
-        token_hash = hash_device_token(provisioning_token)
-        now = timezone.now()
-
-        with transaction.atomic():
-            device = Device.objects.select_for_update().filter(
-                provisioning_token_hash=token_hash,
-                provisioning_token_expires_at__gt=now,
-                registration_status__in=[
-                    Device.RegistrationStatus.PENDING,
-                    Device.RegistrationStatus.APPROVED,
-                ],
-            ).first()
-
-            if not device:
-                return Response(
-                    {"detail": "Invalid or expired provisioning token."},
-                    status=status.HTTP_401_UNAUTHORIZED,
-                )
-
-            command = DeviceCommand.objects.select_for_update().filter(
-                command_id=command_id,
-                device=device,
-                command=DeviceCommand.CommandType.IDENTIFY,
-                status=DeviceCommand.Status.DELIVERED,
-                expires_at__gt=now,
-            ).first()
-
-            if not command:
-                return Response(
-                    {
-                        "detail": (
-                            "No active IDENTIFY command was found "
-                            "for this device."
-                        )
-                    },
-                    status=status.HTTP_404_NOT_FOUND,
-                )
-
-            success = request.data.get("success")
-
-            if not isinstance(success, bool):
-                raise ValidationError(
-                    "success must be a JSON boolean."
-                )
-
-            command.status = (
-                DeviceCommand.Status.SUCCEEDED
-                if success
-                else DeviceCommand.Status.FAILED
-            )
-
-            command.acknowledgment = request.data
-            command.error_message = str(
-                request.data.get("error", "")
-            )
-            command.completed_at = now
-
-            command.save(update_fields=[
-                "status",
-                "acknowledgment",
-                "error_message",
-                "completed_at",
-                "updated_at",
-            ])
-
-        return Response({
-            "acknowledged": True,
-            "command_id": str(command.command_id),
-            "command": command.command,
-            "success": success,
-            "status": command.status,
-        })
-
-
 class DeviceLoginView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
@@ -1811,21 +1661,22 @@ class DeviceLoginView(APIView):
         password = request.data.get("password", "")
 
         if not username or not password:
-            raise ValidationError(
-                "Username and password are required."
-            )
+            return Response({
+                "error_code": "LOGIN_CREDENTIALS_REQUIRED",
+                "detail": "Username and password are required.",
+            }, status=status.HTTP_400_BAD_REQUEST)
 
         device = Device.objects.filter(
             device_username=username,
-            configured=True,
             registration_status=Device.RegistrationStatus.APPROVED,
+            credentials_acknowledged_at__isnull=False,
         ).first()
 
         if not device:
-            return Response(
-                {"detail": "Invalid device credentials."},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            return Response({
+                "error_code": "LOGIN_INVALID_CREDENTIALS",
+                "detail": "Username or password is incorrect, or the device is not approved.",
+            }, status=status.HTTP_401_UNAUTHORIZED)
 
         password_hash = (
             device.device_password_hash
@@ -1836,10 +1687,10 @@ class DeviceLoginView(APIView):
             password,
             password_hash,
         ):
-            return Response(
-                {"detail": "Invalid device credentials."},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            return Response({
+                "error_code": "LOGIN_INVALID_CREDENTIALS",
+                "detail": "Username or password is incorrect, or the device is not approved.",
+            }, status=status.HTTP_401_UNAUTHORIZED)
 
         now = timezone.now()
 
@@ -1855,28 +1706,26 @@ class DeviceLoginView(APIView):
         )
 
         with transaction.atomic():
+            DeviceRefreshToken.objects.filter(
+                device=device, revoked_at__isnull=True,
+            ).update(revoked_at=now)
+
             device.access_token_hash = hash_device_token(
                 access_token
             )
             device.token_expires_at = access_expires_at
             device.token_issued_at = now
-            device.credentials_acknowledged_at = now
+            device.configured = True
             device.workflow_status = Device.WorkflowStatus.CONFIGURED
             device.last_seen_at = now
-
-            # The provisioning token is no longer needed after login.
-            device.provisioning_token_hash = ""
-            device.provisioning_token_expires_at = None
 
             device.save(update_fields=[
                 "access_token_hash",
                 "token_expires_at",
                 "token_issued_at",
-                "credentials_acknowledged_at",
+                "configured",
                 "workflow_status",
                 "last_seen_at",
-                "provisioning_token_hash",
-                "provisioning_token_expires_at",
                 "updated_at",
             ])
 

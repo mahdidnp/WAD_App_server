@@ -86,6 +86,8 @@ class Device(models.Model):
         blank=True,
     )
 
+    device_type = models.CharField(max_length=32, blank=True)
+
     firmware_version = models.CharField(
         max_length=32,
         blank=True,
@@ -138,8 +140,16 @@ class Device(models.Model):
         db_index=True,
     )
 
-    # Hash of the temporary token used by the provisioning WebSocket.
+    # Hash of the temporary token delivered over the registration WebSocket.
     provisioning_token_hash = models.CharField(
+        max_length=64,
+        blank=True,
+        db_index=True,
+    )
+
+    # Retained only to make duplicate credential acknowledgments idempotent.
+    # The active provisioning token hash is cleared after the first ACK.
+    provisioning_ack_token_hash = models.CharField(
         max_length=64,
         blank=True,
         db_index=True,
@@ -174,6 +184,11 @@ class Device(models.Model):
     )
 
     credentials_acknowledged_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    password_recovery_requested_at = models.DateTimeField(
         null=True,
         blank=True,
     )

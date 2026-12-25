@@ -325,11 +325,9 @@ document.addEventListener("DOMContentLoaded", () => {
         loadDevices
     );
 
-
     // --------------------------------------------------
     // DEVICE REGISTRATION AND RECONFIGURATION
     // --------------------------------------------------
-
 
     let pendingApprovalDeviceId = null;
 
@@ -339,7 +337,6 @@ document.addEventListener("DOMContentLoaded", () => {
         try {
             const response = await API.get("/admin/devices/pending/");
 
-            // Supports either a plain array or a paginated/wrapped response.
             const devices = Array.isArray(response)
                 ? response
                 : response.devices || response.results || [];
@@ -360,7 +357,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function renderDeviceRequests(devices) {
         const tbody = $("device-requests-table");
-
         tbody.replaceChildren();
 
         if (!devices.length) {
@@ -382,29 +378,28 @@ document.addEventListener("DOMContentLoaded", () => {
 
             row.appendChild(makeCell(deviceId));
             row.appendChild(makeCell(device.mac_address || "-"));
-            row.appendChild(makeCell(
-                device.reported_name || device.name || "-"
-            ));
+            row.appendChild(makeCell(device.name || "-"));
             row.appendChild(makeCell(device.firmware_version || "-"));
 
-            const statusCell = makeCell(
+            row.appendChild(makeCell(
                 workflowStatus || registrationStatus || "-"
-            );
-
-            row.appendChild(statusCell);
+            ));
 
             const actionCell = document.createElement("td");
 
             const isNewRegistration =
                 !configured &&
-                (registrationStatus === "PENDING" ||
-                 registrationStatus === "APPROVED");
+                (
+                    registrationStatus === "PENDING" ||
+                    registrationStatus === "APPROVED"
+                );
 
             const isReconfiguration =
                 configured &&
                 workflowStatus === "RECONFIGURATION_PENDING";
 
             if (isNewRegistration || isReconfiguration) {
+
                 const identifyButton = makeButton(
                     "Identify",
                     "secondary-button",
@@ -430,7 +425,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     document.createTextNode(" "),
                     approveButton,
                     document.createTextNode(" "),
-                    rejectButton,
+                    rejectButton
                 );
 
             } else {
@@ -447,10 +442,16 @@ document.addEventListener("DOMContentLoaded", () => {
         pendingApprovalDeviceId = deviceId;
 
         const nameInput = $("approve-name-input");
-        if (nameInput) nameInput.value = "";
+
+        if (nameInput) {
+            nameInput.value = "";
+        }
 
         const modal = $("approve-modal");
-        if (modal) modal.classList.remove("hidden");
+
+        if (modal) {
+            modal.classList.remove("hidden");
+        }
     }
 
 
@@ -461,9 +462,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
     $("approve-confirm").addEventListener("click", async () => {
+
         const deviceId = pendingApprovalDeviceId;
         const nameInput = $("approve-name-input");
-        const name = nameInput ? nameInput.value.trim() : "";
+
+        const name = nameInput
+            ? nameInput.value.trim()
+            : "";
 
         if (!deviceId) {
             $("approve-modal").classList.add("hidden");
@@ -471,7 +476,10 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         if (!name) {
-            showNotification("Please enter a device name.", "error");
+            showNotification(
+                "Please enter a device name.",
+                "error"
+            );
             return;
         }
 
@@ -482,7 +490,8 @@ document.addEventListener("DOMContentLoaded", () => {
             );
 
             showNotification(
-                result.detail || `Device ${deviceId} approved and provisioned.`
+                result.detail ||
+                `Device ${deviceId} approved. Credentials will be retrieved by the device.`
             );
 
             $("approve-modal").classList.add("hidden");
@@ -503,7 +512,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 `/devices/${encodeURIComponent(deviceId)}/commands/`,
                 { command: "IDENTIFY" }
             );
-            showNotification(`Identify command sent to device ${deviceId}.`);
+
+            showNotification(
+                `Identify command sent to device ${deviceId}.`
+            );
+
         } catch (error) {
             showNotification(error.message, "error");
         }
@@ -511,7 +524,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
 
     async function rejectDevice(deviceId) {
-        if (!confirm(`Reject the registration request for device ${deviceId}?`)) {
+
+        if (!confirm(
+            `Reject the registration request for device ${deviceId}?`
+        )) {
             return;
         }
 
@@ -521,7 +537,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 {}
             );
 
-            showNotification(result.detail || `Device ${deviceId} rejected.`);
+            showNotification(
+                result.detail || `Device ${deviceId} rejected.`
+            );
 
             await loadDeviceRequests();
             await loadDevices();
@@ -536,7 +554,6 @@ document.addEventListener("DOMContentLoaded", () => {
         "click",
         loadDeviceRequests
     );
-
 
     // --------------------------------------------------
     // USERS
