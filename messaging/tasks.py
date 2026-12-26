@@ -7,6 +7,11 @@ from users.models import Account, CaretakerAssignment
 from .models import NotificationLog, TelegramAccount
 from .providers import telegram as tg
 
+from .recipients import (
+    get_device_notification_accounts,
+    get_telegram_accounts,
+)
+
 logger = logging.getLogger(__name__)
 
 def _recipients_for_device(device):
@@ -25,19 +30,46 @@ def _recipients_for_device(device):
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=60)
 def dispatch_device_notification_task(self, device_pk, payload):
-    device = Device.objects.select_related("owner").filter(pk=device_pk, configured=True).first()
-    if not device:
-        logger.warning("Notification for unknown/unconfigured device %s", device_pk)
-        return
-    message = "📡 WAD device notification\nDevice: {}\n\n{}".format(device.name or device.device_id, _format_payload(payload))
-    recipients = _recipients_for_device(device)
-    if not recipients:
-        NotificationLog.objects.create(device=device, body=message, status="dropped_no_chat")
-        return
-    # One recipient per task: failures/retries are isolated and cannot block other recipients.
-    for account_id, chat_id in recipients:
-        deliver_telegram_message_task.delay(account_id, device.pk, chat_id, message)
+    device = Device.objects.select_related("owner").filter(
+        pk=device_pk,
+        configured=True,
+    ).first()
 
+    if not device:
+        logger.warning(
+            "Notification for unknown/unconfigured device %s",
+            device_pk,
+        )
+        return
+
+    message = (
+        "📡 WAD device notification\n"
+        "Device: {}\n\n{}"
+    ).format(
+        device.name or device.device_id,
+        _format_payload(payload),
+    )
+
+    wad_accounts = get_device_notification_accounts(device)
+    telegram_accounts = get_telegram_accounts(wad_accounts)
+
+    if not telegram_accounts.exists():
+        NotificationLog.objects.create(
+            device=device,
+            body=message,
+            status="dropped_no_chat",
+        )
+        return
+
+    # One Celery task per Telegram account.
+    for telegram_account in telegram_accounts:
+        deliver_telegram_message_task.delay(
+            telegram_account.account_id,
+            device.pk,
+            telegram_account.chat_id,
+            message,
+        )
+        
 @shared_task(bind=True, max_retries=3, default_retry_delay=60)
 def deliver_telegram_message_task(self, account_id, device_id, chat_id, message):
     from devices.models import Account
