@@ -338,6 +338,50 @@ document.addEventListener("DOMContentLoaded", () => {
                 commandStatus
             );
 
+            const thresholdControls = makeElement(
+                "div",
+                "",
+                "threshold-command-controls"
+            );
+            thresholdControls.style.cssText =
+                "display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:12px;";
+            const thresholdLabel = makeElement(
+                "label",
+                "New threshold (meters)"
+            );
+            thresholdLabel.style.cssText =
+                "display:block;color:#344054;font-size:.9rem;font-weight:600;";
+            const thresholdInput = makeElement("input");
+            thresholdInput.type = "number";
+            thresholdInput.min = "1";
+            thresholdInput.step = "1";
+            thresholdInput.inputMode = "numeric";
+            thresholdInput.placeholder = "Enter meters";
+            thresholdInput.style.cssText =
+                "display:block;min-width:150px;margin-top:5px;padding:9px 10px;border:1px solid #cbd3df;border-radius:8px;font:inherit;";
+            thresholdInput.setAttribute("aria-label", "New distance threshold in meters");
+
+            const thresholdButton = makeElement(
+                "button",
+                "Request threshold change",
+                "device-command-button threshold-request-button"
+            );
+            thresholdButton.type = "button";
+            thresholdButton.disabled =
+                !device.configured ||
+                Boolean(device.commands_disabled) ||
+                state.commandBusy.has(`${device.device_id}:THRESHOLD`);
+            thresholdButton.addEventListener("click", async () => {
+                const value = Number(thresholdInput.value);
+                if (!Number.isSafeInteger(value) || value <= 0) {
+                    showNotification("Enter a positive whole number of meters.", "error");
+                    return;
+                }
+                await requestThresholdChange(device, value);
+            });
+            thresholdControls.append(thresholdLabel, thresholdInput, thresholdButton);
+            card.appendChild(thresholdControls);
+
             card.appendChild(controls);
             container.appendChild(card);
         });
@@ -377,6 +421,32 @@ document.addEventListener("DOMContentLoaded", () => {
             showNotification(error.message, "error");
             return false;
 
+        } finally {
+            state.commandBusy.delete(busyKey);
+            renderDevices();
+        }
+    }
+
+    async function requestThresholdChange(device, value) {
+        const busyKey = `${device.device_id}:THRESHOLD`;
+        if (state.commandBusy.has(busyKey)) return;
+
+        state.commandBusy.add(busyKey);
+        renderDevices();
+        try {
+            const result = await API.post(
+                `/devices/${encodeURIComponent(device.device_id)}/commands/`,
+                {
+                    command: "SET_THRESHOLD",
+                    payload: { distance_threshold: value }
+                }
+            );
+            showNotification(
+                result.detail ||
+                `Threshold request for ${value} m sent to the Main User for approval.`
+            );
+        } catch (error) {
+            showNotification(error.message, "error");
         } finally {
             state.commandBusy.delete(busyKey);
             renderDevices();

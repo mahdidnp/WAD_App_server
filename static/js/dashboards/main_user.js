@@ -7,6 +7,7 @@ document.addEventListener("DOMContentLoaded", () => {
     caretakerAssignments: [],
     telegramRequests: [],
     caretakerDeactivationRequests: [],
+    thresholdRequests: [],
     recordings: [],
     };
 
@@ -1033,19 +1034,23 @@ document.addEventListener("DOMContentLoaded", () => {
     async function loadTelegramRequests() {
         setLoading("telegram-requests-table", 5);
         setLoading("caretaker-deactivation-requests-table", 4);
+        setLoading("threshold-requests-table", 5);
 
         try {
-            const [telegramResult, deactivationResult] =
+            const [telegramResult, deactivationResult, thresholdResult] =
                 await Promise.all([
                     API.get("/admin/telegram-requests/"),
-                    API.get("/admin/caretaker-deactivations/")
+                    API.get("/admin/caretaker-deactivations/"),
+                    API.get("/admin/threshold-requests/")
                 ]);
 
             state.telegramRequests = telegramResult.requests || [];
             state.caretakerDeactivationRequests = deactivationResult || [];
+            state.thresholdRequests = thresholdResult || [];
 
             renderTelegramRequests();
             renderCaretakerDeactivationRequests();
+            renderThresholdRequests();
 
         } catch (error) {
             showNotification(error.message, "error");
@@ -1141,6 +1146,70 @@ document.addEventListener("DOMContentLoaded", () => {
         tbody.appendChild(row);
     });
 }
+
+    function renderThresholdRequests() {
+        const tbody = $("threshold-requests-table");
+        tbody.replaceChildren();
+
+        if (!state.thresholdRequests.length) {
+            setEmpty(
+                "threshold-requests-table",
+                6,
+                "There are no pending threshold change requests."
+            );
+            return;
+        }
+
+        state.thresholdRequests.forEach(item => {
+            const row = document.createElement("tr");
+            row.appendChild(makeCell(item.requested_by));
+            row.appendChild(makeCell(item.requester_role));
+            row.appendChild(makeCell(
+                item.device_name
+                    ? `${item.device_name} (${item.device_id})`
+                    : item.device_id
+            ));
+            row.appendChild(makeCell(`${item.requested_value} m`));
+            row.appendChild(makeCell(formatDate(item.created_at)));
+
+            const actionCell = document.createElement("td");
+            const approveButton = makeButton(
+                "Approve",
+                "primary-button",
+                () => reviewThresholdRequest(item.id, true)
+            );
+            const rejectButton = makeButton(
+                "Reject",
+                "danger-button",
+                () => reviewThresholdRequest(item.id, false)
+            );
+            actionCell.append(
+                approveButton,
+                document.createTextNode(" "),
+                rejectButton
+            );
+            row.appendChild(actionCell);
+            tbody.appendChild(row);
+        });
+    }
+
+    async function reviewThresholdRequest(requestId, approve) {
+        const prompt = approve
+            ? "Approve this threshold change? The server will send the new value to the device."
+            : "Reject this threshold change?";
+        if (!confirm(prompt)) return;
+
+        try {
+            const result = await API.post(
+                `/admin/threshold-requests/${requestId}/review/`,
+                { approve }
+            );
+            showNotification(result.detail || result.status);
+            await loadTelegramRequests();
+        } catch (error) {
+            showNotification(error.message, "error");
+        }
+    }
 
     async function reviewTelegramRequest(requestId, decision) {
         const confirmation = decision === "APPROVE"

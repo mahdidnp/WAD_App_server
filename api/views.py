@@ -683,21 +683,57 @@ class CommandCreateView(APIView):
                     "distance_threshold must be a positive integer."
                 )
 
-            if account.role == Account.Role.END_USER:
-                ThresholdChangeRequest.objects.create(
-                    device=device,
-                    requested_by=account,
-                    requested_value=value,
-                )
+            if account.role in {
+                Account.Role.END_USER,
+                Account.Role.CARETAKER,
+            }:
+                # Keep one pending request per requester and device. A newer
+                # value replaces that request instead of creating another row.
+                with transaction.atomic():
+                    locked_device = Device.objects.select_for_update().get(
+                        pk=device.pk
+                    )
+                    pending_requests = ThresholdChangeRequest.objects.filter(
+                        device=locked_device,
+                        requested_by=account,
+                        status=ThresholdChangeRequest.Status.PENDING,
+                    ).order_by("-created_at", "-pk")
+                    threshold_request = pending_requests.first()
+
+                    if threshold_request:
+                        threshold_request.requested_value = value
+                        threshold_request.created_at = timezone.now()
+                        threshold_request.save(
+                            update_fields=["requested_value", "created_at"]
+                        )
+                        # Clean up any older duplicates created by earlier
+                        # versions or rapid concurrent submissions.
+                        pending_requests.exclude(pk=threshold_request.pk).delete()
+                        detail = (
+                            "Your pending threshold request has been updated. "
+                            "The Main User will see the latest value."
+                        )
+                    else:
+                        threshold_request = ThresholdChangeRequest.objects.create(
+                            device=locked_device,
+                            requested_by=account,
+                            requested_value=value,
+                        )
+                        detail = (
+                            "Threshold change request sent to the Main User "
+                            "for approval. The device threshold will change "
+                            "only after approval and device acknowledgement."
+                        )
 
                 return Response(
                     {
-                        "detail": (
-                            "Threshold change submitted for "
-                            "Main Client approval."
-                        )
+                        "detail": detail,
+                        "status": "PENDING",
+                        "request_id": threshold_request.pk,
+                        "device_id": device.device_id,
+                        "requested_value": value,
                     },
-                    status=202,
+                    status=status.HTTP_202_ACCEPTED,
                 )
 
             payload = {
@@ -1389,30 +1425,119 @@ class TelegramApprovalView(APIView):
 
 class ThresholdApprovalView(APIView):
     permission_classes = [IsMainClient]
+
     def get(self, request):
-        qs = ThresholdChangeRequest.objects.filter(status="PENDING").select_related("device", "requested_by__user")
-        return Response([{"id": x.pk, "device_id": x.device.device_id, "requested_by": x.requested_by.user.username, "requested_value": x.requested_value, "created_at": x.created_at} for x in qs])
+        qs = ThresholdChangeRequest.objects.filter(
+            status=ThresholdChangeRequest.Status.PENDING
+        ).select_related("device", "requested_by__user").order_by(
+            "-created_at", "-pk"
+        )
+
+        # Defensive deduplication for requests created before the upsert
+        # behavior was introduced: one latest row per requester and device.
+        latest_by_requester_device = {}
+        for item in qs:
+            key = (item.device_id, item.requested_by_id)
+            latest_by_requester_device.setdefault(key, item)
+
+        return Response([
+            {
+                "id": item.pk,
+                "device_id": item.device.device_id,
+                "device_name": item.device.name,
+                "requested_by": item.requested_by.user.username,
+                "requester_role": item.requested_by.role,
+                "requested_value": item.requested_value,
+                "created_at": item.created_at,
+            }
+            for item in latest_by_requester_device.values()
+        ])
+
     def post(self, request, request_id):
         approve = request.data.get("approve")
-        if not isinstance(approve, bool): raise ValidationError("approve must be a JSON boolean.")
+        if not isinstance(approve, bool):
+            raise ValidationError("approve must be a JSON boolean.")
+
         with transaction.atomic():
-            obj = ThresholdChangeRequest.objects.select_for_update().select_related("device").filter(pk=request_id, status="PENDING").first()
-            if not obj: raise ValidationError("Pending threshold request not found.")
+            obj = (
+                ThresholdChangeRequest.objects.select_for_update()
+                .select_related("device")
+                .filter(
+                    pk=request_id,
+                    status=ThresholdChangeRequest.Status.PENDING,
+                )
+                .first()
+            )
+            if not obj:
+                raise ValidationError("Pending threshold request not found.")
+
             device = Device.objects.select_for_update().get(pk=obj.device_id)
+            command = None
             if approve:
                 now = timezone.now()
-                DeviceCommand.objects.filter(device=device, status__in=[DeviceCommand.Status.PENDING, DeviceCommand.Status.DELIVERED], expires_at__lte=now).update(status=DeviceCommand.Status.TIMED_OUT, completed_at=now)
-                if DeviceCommand.objects.filter(device=device, status__in=[DeviceCommand.Status.PENDING, DeviceCommand.Status.DELIVERED], expires_at__gt=now).exists():
-                    return Response({"detail": "A device command is already awaiting acknowledgement."}, status=409)
-            obj.status = "APPROVED" if approve else "REJECTED"
+                DeviceCommand.objects.filter(
+                    device=device,
+                    status__in=[
+                        DeviceCommand.Status.PENDING,
+                        DeviceCommand.Status.DELIVERED,
+                    ],
+                    expires_at__lte=now,
+                ).update(
+                    status=DeviceCommand.Status.TIMED_OUT,
+                    completed_at=now,
+                )
+                if DeviceCommand.objects.filter(
+                    device=device,
+                    status__in=[
+                        DeviceCommand.Status.PENDING,
+                        DeviceCommand.Status.DELIVERED,
+                    ],
+                    expires_at__gt=now,
+                ).exists():
+                    return Response(
+                        {"detail": "A device command is already awaiting acknowledgement."},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
+            obj.status = (
+                ThresholdChangeRequest.Status.APPROVED
+                if approve else ThresholdChangeRequest.Status.REJECTED
+            )
             obj.reviewed_by = account_for(request.user)
             obj.reviewed_at = timezone.now()
-            obj.save()
+            obj.save(update_fields=["status", "reviewed_by", "reviewed_at"])
+
             if approve:
+                command = DeviceCommand.objects.create(
+                    device=device,
+                    command=DeviceCommand.CommandType.SET_THRESHOLD,
+                    payload={"distance_threshold": obj.requested_value},
+                    requested_by=obj.reviewed_by,
+                    status=DeviceCommand.Status.DELIVERED,
+                    attempts=1,
+                    last_sent_at=now,
+                )
                 device.distance_threshold = obj.requested_value
                 device.save(update_fields=["distance_threshold", "updated_at"])
-                DeviceCommand.objects.create(device=device, command=DeviceCommand.CommandType.SET_THRESHOLD, payload={"distance_threshold": obj.requested_value}, requested_by=obj.reviewed_by)
-        return Response({"status": obj.status})
+
+                event = {
+                    "type": "device.command",
+                    "command_id": str(command.command_id),
+                    "command": command.command,
+                    "payload": command.payload,
+                    "expires_at": command.expires_at.isoformat(),
+                }
+                transaction.on_commit(
+                    lambda: send_device_event(f"comms_{device.pk}", event)
+                )
+
+        return Response({
+            "status": obj.status,
+            "detail": (
+                "Threshold approved and command sent to the device."
+                if approve else "Threshold change request rejected."
+            ),
+        })
 
 
 @api_view(["GET"])

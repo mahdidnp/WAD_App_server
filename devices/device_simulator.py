@@ -110,7 +110,7 @@ async def run_main_communication(server, device_id, access_token, refresh_token,
     uri = ws_url_from_http(server, "/ws/device/communication/")
     headers = {"Authorization": f"Bearer {access_token}", "X-Device-ID": device_id}
     api = DeviceAPI(server, headers={"Authorization": f"Bearer {access_token}"})
-    device_state = {"alarm": False, "tracking": False}
+    device_state = {"alarm": False, "tracking": False, "distance_threshold_m": None}
 
     log(f"DEVICE -> COMMUNICATION WS: {uri}")
     async with websockets.connect(uri, additional_headers=headers) as ws:
@@ -164,6 +164,17 @@ async def run_main_communication(server, device_id, access_token, refresh_token,
                 log("SIMULATED STATE: tracking=OFF")
             elif command == "SILENT":
                 log("SIMULATED PANIC ACTION: SILENT alert triggered")
+            elif command == "SET_THRESHOLD":
+                payload = message.get("payload") or {}
+                value = payload.get("distance_threshold")
+                if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+                    device_state["distance_threshold_m"] = value
+                    log(f"SIMULATED STATE: distance threshold set to {value} meter(s)")
+                else:
+                    success = False
+                    result = "invalid_threshold"
+                    error = "SET_THRESHOLD requires a positive integer distance_threshold in meters."
+                    log(f"INVALID SET_THRESHOLD PAYLOAD: {payload}")
             else:
                 success = False
                 result = "unsupported_command"

@@ -219,3 +219,17 @@
 .device-command-button:not(.silent-button).is-active::after {
     right: 11px;
 }
+
+/* Threshold request is an action button, not a toggle switch. */
+.device-command-button.threshold-request-button {
+    min-width: 0;
+    padding: 10px 14px;
+    border-radius: 8px;
+    text-align: center;
+}
+
+.device-command-button.threshold-request-button::before,
+.device-command-button.threshold-request-button::after {
+    content: none;
+    display: none;
+}
