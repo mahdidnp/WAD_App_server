@@ -72,7 +72,6 @@ def dispatch_device_notification_task(self, device_pk, payload):
         
 @shared_task(bind=True, max_retries=3, default_retry_delay=60)
 def deliver_telegram_message_task(self, account_id, device_id, chat_id, message):
-    from devices.models import Account
     account = Account.objects.filter(pk=account_id).first()
     device = Device.objects.filter(pk=device_id).first()
     log = NotificationLog.objects.create(account=account, device=device, chat_id=chat_id, body=message, status="queued")

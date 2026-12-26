@@ -247,9 +247,9 @@ DEVICE_REGISTRATION_KEY = os.environ.get(
 DEVICE_API_KEY = os.environ.get("DEVICE_API_KEY") or DEVICE_REGISTRATION_KEY
 
 # Device token expiration
-DEVICE_ACCESS_TOKEN_LIFETIME = 30 # 1 hour
+DEVICE_ACCESS_TOKEN_LIFETIME = 60 * 60  # 1 hour
 
-DEVICE_REFRESH_TOKEN_LIFETIME = 60  # 7 days
+DEVICE_REFRESH_TOKEN_LIFETIME = 7 * 24 * 60 * 60  # 7 days
 
 # Separate JWT signing key
 DEVICE_JWT_SECRET = os.environ.get(
