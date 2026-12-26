@@ -118,3 +118,104 @@
     opacity: 0.6;
     cursor: not-allowed;
 }
+
+/* Device command controls */
+.device-command-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid #e5e9f0;
+}
+.device-command-button {
+    border: 1px solid #cbd3df;
+    border-radius: 8px;
+    background: #f3f5f8;
+    color: #344054;
+    padding: 10px 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.device-command-button.is-active {
+    background: #16834b;
+    border-color: #16834b;
+    color: #fff;
+}
+.device-command-button.silent-button {
+    background: #fff1f0;
+    border-color: #e6a09a;
+    color: #a52820;
+}
+.device-command-button:disabled {
+    opacity: .55;
+    cursor: not-allowed;
+}
+
+
+/* Dedicated caretaker Devices page */
+#devices-container .device-card {
+    background: #fff;
+    border: 1px solid #e5e9f0;
+    border-radius: 10px;
+    padding: 20px;
+}
+
+#devices-container .device-card h3 {
+    margin: 0 0 14px;
+    font-size: 17px;
+}
+
+.device-command-hint {
+    margin-top: 12px;
+    color: #805b16;
+    font-size: 13px;
+}
+
+.device-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 18px;
+}
+
+/* ALARM and TRACKING are rendered as actual switch-shaped buttons. */
+.device-command-button:not(.silent-button) {
+    position: relative;
+    min-width: 150px;
+    padding: 10px 48px 10px 14px;
+    border-radius: 999px;
+    text-align: left;
+}
+
+.device-command-button:not(.silent-button)::before {
+    content: "";
+    position: absolute;
+    right: 7px;
+    top: 50%;
+    width: 36px;
+    height: 20px;
+    border-radius: 999px;
+    background: #cbd3df;
+    transform: translateY(-50%);
+}
+
+.device-command-button:not(.silent-button)::after {
+    content: "";
+    position: absolute;
+    right: 25px;
+    top: 50%;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    transform: translateY(-50%);
+    transition: right .15s ease;
+}
+
+.device-command-button:not(.silent-button).is-active::before {
+    background: #075f35;
+}
+
+.device-command-button:not(.silent-button).is-active::after {
+    right: 11px;
+}

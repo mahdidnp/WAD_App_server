@@ -788,7 +788,7 @@ class CommandCreateView(APIView):
 
 
 class PanicNotificationView(APIView):
-    """Silent panic is available to End Users even while a caretaker is assigned."""
+    """Legacy panic-notification endpoint, subject to the same caretaker control rule."""
     permission_classes = [IsAuthenticated]
     def post(self, request, device_id):
         account = account_for(request.user)
@@ -796,7 +796,10 @@ class PanicNotificationView(APIView):
         if not device: raise ValidationError("Configured device not found.")
         allowed = account.role == Account.Role.MAIN_USER
         if account.role == Account.Role.END_USER:
-            allowed = device.owner_id == account.pk
+            allowed = (
+                device.owner_id == account.pk
+                and not CaretakerAssignment.objects.filter(end_user=account).exists()
+            )
         elif account.role == Account.Role.CARETAKER:
             allowed = account.shift_active and CaretakerAssignment.objects.filter(caretaker=account, end_user=device.owner).exists()
         if not allowed: raise PermissionDenied("You are not authorized to send a panic notification for this device.")

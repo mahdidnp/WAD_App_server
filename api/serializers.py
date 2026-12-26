@@ -5,11 +5,18 @@ from users.models import Account, CaretakerAssignment
 
 
 class DeviceSerializer(serializers.ModelSerializer):
+    commands_disabled = serializers.SerializerMethodField()
     owner_username = serializers.CharField(source="owner.user.username", read_only=True, allow_null=True)
+    def get_commands_disabled(self, obj):
+        if not obj.owner_id:
+            return False
+        return CaretakerAssignment.objects.filter(end_user_id=obj.owner_id).exists()
+
     class Meta:
         model = Device
         fields = (
             "id",
+            "commands_disabled",
             "device_id",
             "name", "owner",
             "owner_username",

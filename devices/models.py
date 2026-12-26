@@ -336,6 +336,7 @@ class DeviceCommand(models.Model):
         ALARM_OFF = "ALARM_OFF", "Alarm off"
         TRACKING_ON = "TRACKING_ON", "Tracking on"
         TRACKING_OFF = "TRACKING_OFF", "Tracking off"
+        SILENT = "SILENT", "Silent panic"
         IDENTIFY = "IDENTIFY", "Identify device"
         CUSTOM = "CUSTOM", "Custom"
         RECONFIGURE = "RECONFIGURE", "Reconfigure device"

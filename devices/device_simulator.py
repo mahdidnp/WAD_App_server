@@ -109,71 +109,198 @@ async def run_main_communication(server, device_id, access_token, refresh_token,
                                  username, password, telemetry_interval):
     uri = ws_url_from_http(server, "/ws/device/communication/")
     headers = {"Authorization": f"Bearer {access_token}", "X-Device-ID": device_id}
-    api = DeviceAPI(server)
+    api = DeviceAPI(server, headers={"Authorization": f"Bearer {access_token}"})
+    device_state = {"alarm": False, "tracking": False}
+
     log(f"DEVICE -> COMMUNICATION WS: {uri}")
     async with websockets.connect(uri, additional_headers=headers) as ws:
         first = json.loads(await asyncio.wait_for(ws.recv(), timeout=10))
         log("SERVER -> DEVICE: COMMUNICATION WS MESSAGE")
         print(json.dumps(first, indent=2))
 
-        if first.get("error_code") == "ACCESS_TOKEN_EXPIRED":
+        async def refresh_session():
+            nonlocal access_token, refresh_token
             access_token, refresh_token = await refresh_or_login(
                 api, refresh_token, username, password,
             )
+            api.headers["Authorization"] = f"Bearer {access_token}"
             await ws.send(json.dumps({"type": "authenticate", "access_token": access_token}))
             auth_result = json.loads(await asyncio.wait_for(ws.recv(), timeout=10))
+            log("SERVER -> DEVICE: WEBSOCKET REAUTHENTICATION RESPONSE")
             print(json.dumps(auth_result, indent=2))
             if auth_result.get("type") != "authentication_successful":
                 raise RuntimeError(f"WebSocket reauthentication failed: {auth_result}")
+
+        if first.get("error_code") == "ACCESS_TOKEN_EXPIRED":
+            await refresh_session()
         elif first.get("error_code"):
             raise RuntimeError(f"Communication authentication failed: {first}")
         elif first.get("type") != "connection_established":
             raise RuntimeError(f"Unexpected communication WebSocket response: {first}")
 
-        sequence = 0
-        while True:
-            sequence += 1
-            telemetry = {
-                "type": "telemetry",
-                "payload": {
-                    "event": "simulator_heartbeat", "simulated": True,
-                    "sequence": sequence,
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "sensors": {"distance_cm": random.randint(20, 150), "battery_percent": random.randint(85, 100)},
-                },
+        async def acknowledge_command(message):
+            command_id = message.get("command_id")
+            command = message.get("command")
+            if not command_id:
+                log(f"IGNORING COMMAND WITHOUT command_id: {message}")
+                return
+
+            log(f"SIMULATING DEVICE COMMAND: {command}")
+            success = True
+            result = "simulated"
+            error = None
+
+            if command == "ALARM_ON":
+                device_state["alarm"] = True
+                log("SIMULATED STATE: alarm=ON")
+            elif command == "ALARM_OFF":
+                device_state["alarm"] = False
+                log("SIMULATED STATE: alarm=OFF")
+            elif command == "TRACKING_ON":
+                device_state["tracking"] = True
+                log("SIMULATED STATE: tracking=ON")
+            elif command == "TRACKING_OFF":
+                device_state["tracking"] = False
+                log("SIMULATED STATE: tracking=OFF")
+            elif command == "SILENT":
+                log("SIMULATED PANIC ACTION: SILENT alert triggered")
+            else:
+                success = False
+                result = "unsupported_command"
+                error = f"Unsupported command: {command}"
+                log(f"UNSUPPORTED DEVICE COMMAND: {command}")
+
+            acknowledgment = {
+                "success": success,
+                "result": result,
+                "simulated_state": dict(device_state),
             }
-            log(f"DEVICE -> SERVER: TELEMETRY #{sequence}")
-            print(json.dumps(telemetry, indent=2))
-            await ws.send(json.dumps(telemetry))
-            response = json.loads(await asyncio.wait_for(ws.recv(), timeout=10))
-            log("SERVER -> DEVICE: TELEMETRY RESPONSE")
+            if error:
+                acknowledgment["error"] = error
+
+            response = await asyncio.to_thread(
+                api.request,
+                "POST",
+                f"device/commands/{command_id}/ack/",
+                acknowledgment,
+                True,
+            )
+
+            # If the HTTP access token expired between heartbeats, refresh it
+            # and retry the same acknowledgement once.
+            if response.get("_http_status") == 401 and response.get("error_code") == "ACCESS_TOKEN_EXPIRED":
+                await refresh_session()
+                response = await asyncio.to_thread(
+                    api.request,
+                    "POST",
+                    f"device/commands/{command_id}/ack/",
+                    acknowledgment,
+                    True,
+                )
+
+            if response.get("_http_status"):
+                raise RuntimeError(f"Command acknowledgement failed: {response}")
+
+            log("DEVICE -> SERVER: COMMAND ACKNOWLEDGEMENT ACCEPTED")
             print(json.dumps(response, indent=2))
 
-            if response.get("error_code") == "ACCESS_TOKEN_EXPIRED":
-                access_token, refresh_token = await refresh_or_login(
-                    api, refresh_token, username, password,
-                )
-                await ws.send(json.dumps({"type": "authenticate", "access_token": access_token}))
-                auth_result = json.loads(await asyncio.wait_for(ws.recv(), timeout=10))
-                print(json.dumps(auth_result, indent=2))
-                if auth_result.get("type") != "authentication_successful":
-                    raise RuntimeError(f"WebSocket reauthentication failed: {auth_result}")
-                # Retry the exact telemetry message that was rejected.
-                await ws.send(json.dumps(telemetry))
-                retry_result = json.loads(await asyncio.wait_for(ws.recv(), timeout=10))
-                print(json.dumps(retry_result, indent=2))
-                if retry_result.get("type") != "telemetry_acknowledged":
-                    raise RuntimeError(f"Telemetry retry failed: {retry_result}")
-            elif response.get("type") != "telemetry_acknowledged":
-                raise RuntimeError(f"Telemetry was not accepted: {response}")
+        sequence = 0
+        loop = asyncio.get_running_loop()
+        next_telemetry_at = loop.time()
 
-            await asyncio.sleep(telemetry_interval)
+        # Keep receiving continuously so pushed commands are handled even
+        # between telemetry heartbeats.
+        while True:
+            now = loop.time()
+            if now >= next_telemetry_at:
+                sequence += 1
+                telemetry = {
+                    "type": "telemetry",
+                    "payload": {
+                        "event": "simulator_heartbeat",
+                        "simulated": True,
+                        "sequence": sequence,
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "sensors": {
+                            "distance_cm": random.randint(20, 150),
+                            "battery_percent": random.randint(85, 100),
+                        },
+                    },
+                }
+                log(f"DEVICE -> SERVER: TELEMETRY #{sequence}")
+                print(json.dumps(telemetry, indent=2))
+                await ws.send(json.dumps(telemetry))
+                next_telemetry_at = loop.time() + telemetry_interval
+
+            timeout = max(0.1, next_telemetry_at - loop.time())
+            try:
+                raw = await asyncio.wait_for(ws.recv(), timeout=timeout)
+            except asyncio.TimeoutError:
+                continue
+
+            response = json.loads(raw)
+            log("SERVER -> DEVICE: COMMUNICATION WS MESSAGE")
+            print(json.dumps(response, indent=2))
+
+            if response.get("type") == "command":
+                await acknowledge_command(response)
+            elif response.get("type") == "telemetry_acknowledged":
+                log("Telemetry accepted by server.")
+            elif response.get("error_code") == "ACCESS_TOKEN_EXPIRED":
+                await refresh_session()
+                # Retry the latest heartbeat after successful reauthentication.
+                if sequence:
+                    retry = {
+                        "type": "telemetry",
+                        "payload": {
+                            "event": "simulator_heartbeat",
+                            "simulated": True,
+                            "sequence": sequence,
+                            "timestamp": datetime.now(timezone.utc).isoformat(),
+                            "sensors": {
+                                "distance_cm": random.randint(20, 150),
+                                "battery_percent": random.randint(85, 100),
+                            },
+                        },
+                    }
+                    await ws.send(json.dumps(retry))
+            elif response.get("error_code"):
+                raise RuntimeError(f"Communication WebSocket error: {response}")
+            elif response.get("type") == "authentication_successful":
+                log("WebSocket authentication refreshed successfully.")
+            else:
+                log(f"Ignoring unexpected WebSocket message: {response}")
 
 
 async def run_flow(args):
+    device_id = args.mac.strip().lower()
+
+    # Existing, already-provisioned devices should use this mode so the
+    # simulator does not start a new registration/re-registration workflow.
+    if args.communication_only:
+        if not args.username or not args.password:
+            raise ValueError("--communication-only requires --username and --password.")
+        login_api = DeviceAPI(args.server)
+        login = await asyncio.to_thread(
+            login_api.request,
+            "POST",
+            "auth/login/",
+            {"username": args.username, "password": args.password},
+        )
+        access_token = login.get("access_token")
+        refresh_token = login.get("refresh_token")
+        if not access_token or not refresh_token:
+            raise RuntimeError("Login response did not contain both access and refresh tokens.")
+        log("DEVICE LOGIN SUCCESSFUL; starting communication-only mode.")
+        await run_main_communication(
+            args.server, device_id, access_token, refresh_token,
+            args.username, args.password, args.telemetry_interval,
+        )
+        return
+
     if not args.api_key:
         raise ValueError("Provide --api-key or set DEVICE_API_KEY in the simulator environment.")
-    device_id = args.mac.strip().lower()
+
     registration_uri = ws_url_from_http(args.server, "/ws/device/register/")
     headers = {"X-API-Key": args.api_key, "X-Device-ID": device_id}
     api = DeviceAPI(args.server)
@@ -262,6 +389,13 @@ def main():
     parser.add_argument("--device-type", default="WAD_DEVICE_A")
     parser.add_argument("--firmware", default="SIM-1.0")
     parser.add_argument("--telemetry-interval", type=float, default=5)
+    parser.add_argument(
+        "--communication-only",
+        action="store_true",
+        help="Connect an already-provisioned device without starting registration.",
+    )
+    parser.add_argument("--username", default=os.environ.get("DEVICE_USERNAME", ""))
+    parser.add_argument("--password", default=os.environ.get("DEVICE_PASSWORD", ""))
     args = parser.parse_args()
     try:
         asyncio.run(run_flow(args))
