@@ -579,3 +579,22 @@ tbody tr:last-child td {
     width: 100%;
     margin-top: 8px;
 }
+
+
+/* Recorded voices grouped by device */
+.recorded-voices-device-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.recorded-voice-device-heading {
+    margin: 18px 0 0;
+    color: #263449;
+}
+
+.recorded-voices-device-groups > .recorded-voices-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 18px;
+}

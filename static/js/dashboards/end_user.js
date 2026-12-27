@@ -9,6 +9,7 @@ document.addEventListener("DOMContentLoaded", () => {
         telegramLoading: false,
         telegramSubmitting: false,
         commandBusy: new Set(),
+        recordings: [],
     };
 
     const $ = id => document.getElementById(id);
@@ -78,6 +79,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const titles = {
             "my-devices": "My Devices",
             "telegram": "Telegram Management",
+            "recorded-voices": "Recorded Voices",
         };
 
         $("page-title").textContent =
@@ -89,6 +91,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (sectionName === "telegram") {
             loadTelegramData();
+        }
+
+        if (sectionName === "recorded-voices") {
+            loadRecordedVoices();
         }
     }
 
@@ -851,6 +857,130 @@ document.addEventListener("DOMContentLoaded", () => {
         "click",
         loadTelegramData
     );
+
+
+    // --------------------------------------------------
+    // RECORDED VOICES
+    // --------------------------------------------------
+
+    async function loadRecordedVoices() {
+        const container = $("recorded-voices-list");
+        container.replaceChildren(makeElement("p", "Loading recordings..."));
+
+        try {
+            state.recordings = await API.get("/recorded-voices/");
+            renderRecordedVoices();
+        } catch (error) {
+            container.replaceChildren(makeElement("p", error.message));
+            showNotification(error.message, "error");
+        }
+    }
+
+    function formatVoiceFileSize(bytes) {
+        if (!bytes) return "0 KB";
+        return bytes < 1024 * 1024
+            ? `${(bytes / 1024).toFixed(1)} KB`
+            : `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function renderRecordedVoices() {
+        const container = $("recorded-voices-list");
+        container.replaceChildren();
+
+        if (!state.recordings || !state.recordings.length) {
+            container.appendChild(makeElement("p", "No voice recordings received yet."));
+            return;
+        }
+
+        // API returns device groups in order, with newest recordings first per device.
+        const groups = new Map();
+        state.recordings.forEach(recording => {
+            const key = recording.device_id || recording.device_name || "unknown";
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(recording);
+        });
+
+        for (const [deviceKey, recordings] of groups) {
+            const heading = makeElement(
+                "h3",
+                recordings[0].device_name || recordings[0].device_id || "Device"
+            );
+            heading.className = "recorded-voice-device-heading";
+            container.appendChild(heading);
+
+            const group = makeElement("div", "", "recorded-voices-list");
+            recordings.forEach(recording => {
+                const card = makeElement("div", "", "recorded-voice-card");
+                const title = makeElement("h3", recording.original_filename || "Voice recording");
+                const date = makeElement("p", `Received: ${formatDate(recording.received_at)}`);
+                const size = makeElement("p", `Size: ${formatVoiceFileSize(recording.file_size)}`);
+                const audio = document.createElement("audio");
+                audio.controls = true;
+                audio.hidden = true;
+
+                let blobPromise = null;
+                async function getBlob() {
+                    if (!blobPromise) {
+                        blobPromise = fetch(`${API_BASE_URL}${recording.play_url}`, {
+                            headers: { Authorization: `Token ${API.getToken()}` }
+                        }).then(async response => {
+                            if (response.status === 401) {
+                                API.clearToken();
+                                window.location.href = APP_URLS.login;
+                                throw new Error("Your session has expired.");
+                            }
+                            if (!response.ok) throw new Error("Unable to load recording.");
+                            return response.blob();
+                        }).catch(error => {
+                            blobPromise = null;
+                            throw error;
+                        });
+                    }
+                    return blobPromise;
+                }
+
+                const play = makeElement("button", "Load and Play", "primary-button");
+                play.type = "button";
+                play.addEventListener("click", async () => {
+                    try {
+                        if (!audio.src) {
+                            audio.src = URL.createObjectURL(await getBlob());
+                            audio.hidden = false;
+                        }
+                        await audio.play();
+                    } catch (error) {
+                        showNotification(error.message, "error");
+                    }
+                });
+
+                const download = makeElement("button", "Download", "secondary-button");
+                download.type = "button";
+                download.addEventListener("click", async () => {
+                    let objectUrl;
+                    try {
+                        objectUrl = URL.createObjectURL(await getBlob());
+                        const link = document.createElement("a");
+                        link.href = objectUrl;
+                        link.download = recording.original_filename || "recording";
+                        document.body.appendChild(link);
+                        link.click();
+                        link.remove();
+                    } catch (error) {
+                        showNotification(error.message, "error");
+                    } finally {
+                        if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+                    }
+                });
+
+                card.append(title, date, size, play, download, audio);
+                group.appendChild(card);
+            });
+            container.appendChild(group);
+        }
+    }
+
+    $("refresh-recorded-voices").addEventListener("click", loadRecordedVoices);
+
 
     // --------------------------------------------------
     // START

@@ -11,7 +11,7 @@ from rest_framework.views import APIView
 
 from .authentication import DeviceBearerAuthentication
 from .models import RecordedVoice
-from .permissions import IsMainUser
+from users.models import Account
 from .serializers import (
     RecordedVoiceSerializer,
     RecordedVoiceUploadSerializer,
@@ -41,38 +41,56 @@ class DeviceVoiceUploadView(APIView):
         )
 
 
-class MainUserVoiceListView(APIView):
+def recordings_visible_to(account):
+    queryset = RecordedVoice.objects.select_related("device", "device__owner")
+
+    if account.role == Account.Role.MAIN_USER:
+        pass
+    elif account.role == Account.Role.END_USER:
+        queryset = queryset.filter(device__owner=account)
+    elif account.role == Account.Role.CARETAKER:
+        queryset = queryset.filter(
+            device__owner__caretaker_assignments_received__caretaker=account
+        )
+    else:
+        return queryset.none()
+
+    # Keep each device's recordings together, newest first within each device.
+    return queryset.order_by("device_id", "-received_at", "-pk")
+
+
+class RecordedVoiceListView(APIView):
     authentication_classes = [TokenAuthentication]
-    permission_classes = [IsAuthenticated, IsMainUser]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        recordings = (
-            RecordedVoice.objects
-            .select_related("device")
-            .order_by("-received_at")[:200]
-        )
+        account = getattr(request.user, "account", None)
+        if not account:
+            return Response(
+                {"detail": "Application account not found."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
+        recordings = recordings_visible_to(account)
         serializer = RecordedVoiceSerializer(
             recordings,
             many=True,
             context={"request": request},
         )
-
         return Response(serializer.data)
 
 
 class VoiceFileView(APIView):
     authentication_classes = [TokenAuthentication]
-    permission_classes = [IsAuthenticated, IsMainUser]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, recording_id, download=False):
-        recording = (
-            RecordedVoice.objects
-            .select_related("device")
-            .filter(pk=recording_id)
-            .first()
-        )
+        account = getattr(request.user, "account", None)
+        if not account:
+            raise Http404("Recording not found.")
 
+        # Scope playback and downloads exactly like the list endpoint.
+        recording = recordings_visible_to(account).filter(pk=recording_id).first()
         if not recording:
             raise Http404("Recording not found.")
 
@@ -86,7 +104,6 @@ class VoiceFileView(APIView):
             or mimetypes.guess_type(recording.audio_file.name)[0]
             or "application/octet-stream"
         )
-
         filename = recording.original_filename or "recording"
 
         return FileResponse(

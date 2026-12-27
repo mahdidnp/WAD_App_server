@@ -1418,7 +1418,25 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
     
+        const recordingsByDevice = new Map();
         state.recordings.forEach(recording => {
+            const key = recording.device_id || recording.device_name || "unknown";
+            if (!recordingsByDevice.has(key)) recordingsByDevice.set(key, []);
+            recordingsByDevice.get(key).push(recording);
+        });
+
+        recordingsByDevice.forEach(deviceRecordings => {
+            const deviceHeading = makeElement(
+                "h3",
+                deviceRecordings[0].device_name || deviceRecordings[0].device_id || "Device",
+                "recorded-voice-device-heading"
+            );
+            const deviceGroup = makeElement("div", "", "recorded-voice-device-group");
+            deviceGroup.appendChild(deviceHeading);
+
+            const cards = makeElement("div", "", "recorded-voices-list");
+
+            deviceRecordings.forEach(recording => {
             const card = makeElement(
                 "div",
                 "",
@@ -1548,7 +1566,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 audio
             );
         
-            container.appendChild(card);
+            cards.appendChild(card);
+            });
+
+            deviceGroup.appendChild(cards);
+            container.appendChild(deviceGroup);
         });
     }
     
