@@ -78,6 +78,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const titles = {
             "my-devices": "My Devices",
+            "login-failures": "Device Login Failures",
             "telegram": "Telegram Management",
             "recorded-voices": "Recorded Voices",
         };
@@ -88,6 +89,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (sectionName === "my-devices") {
             loadDevices();
         }
+
+        if (sectionName === "login-failures") loadLoginFailures();
 
         if (sectionName === "telegram") {
             loadTelegramData();
@@ -197,6 +200,35 @@ document.addEventListener("DOMContentLoaded", () => {
             showNotification(error.message, "error");
         }
     }
+
+    async function loadLoginFailures() {
+        const container = $("login-failures-container");
+        container.replaceChildren(makeElement("p", "Loading login failures..."));
+        try {
+            const response = await API.get("/enduser/login-failures/");
+            const failures = response.login_failures || [];
+            container.replaceChildren();
+            if (!failures.length) return container.appendChild(makeElement("p", "No unresolved device login failures."));
+            failures.forEach(item => {
+                const card = makeElement("div", "", "device-card");
+                card.append(makeElement("h3", item.device_name || item.device_id), makeElement("p", `Device ID: ${item.device_id}`), makeElement("p", `Failure: ${item.error_code || "Login failed"}`), makeElement("p", `Occurrences: ${item.occurrence_count}`), makeElement("p", `Last failure: ${formatDate(item.last_failed_at)}`), makeElement("p", item.configuration_mode ? "Device is connected in configuration mode." : item.request_status === "PENDING" ? "Your request was sent. Waiting for Main User approval." : item.request_status === "APPROVED" ? "Main User approved the request. Provisioning is in progress." : item.request_status === "REJECTED" ? "The Main User rejected the previous request. You may retry after pressing the device configuration button again." : "Waiting for the device's physical configuration button and connection."));
+                const button = makeElement("button", item.request_pending ? "Request pending Main User approval" : "Request Re-provisioning", "primary-button");
+                button.type = "button"; button.disabled = !item.configuration_mode || item.request_pending;
+                button.addEventListener("click", () => requestReprovisioning(item.provisioning_session_id));
+                card.appendChild(button); container.appendChild(card);
+            });
+        } catch (error) { container.replaceChildren(makeElement("p", error.message)); showNotification(error.message, "error"); }
+    }
+
+    async function requestReprovisioning(sessionId) {
+        try {
+            const result = await API.post("/enduser/reprovision-requests/", { session_id: sessionId });
+            showNotification(result.detail || "Request sent to the Main User.");
+            await loadLoginFailures();
+        } catch (error) { showNotification(error.message, "error"); await loadLoginFailures(); }
+    }
+
+    $("refresh-login-failures").addEventListener("click", loadLoginFailures);
 
     function renderDevices() {
         const devices = state.devices;

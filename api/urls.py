@@ -26,7 +26,12 @@ urlpatterns = [
 
     path("device/login/", views.DeviceLoginView.as_view(), name="api-device-login"),
     path("auth/login/", views.DeviceLoginView.as_view(), name="api-device-auth-login"),
-    path("auth/forgot-password/", views.DevicePasswordRecoveryRequestView.as_view(), name="api-device-password-recovery"),
+    path("devices/login-failures/report/", views.DeviceLoginFailureReportView.as_view(), name="api-device-login-failure-report"),
+    path("enduser/login-failures/", views.EndUserLoginFailuresView.as_view(), name="api-enduser-login-failures"),
+    path("enduser/reprovision-requests/", views.EndUserReprovisionRequestView.as_view(), name="api-enduser-reprovision-request"),
+    path("admin/devices/login-failures/", views.MainUserLoginFailuresView.as_view(), name="api-main-login-failures"),
+    path("admin/devices/reprovision-requests/", views.MainUserReprovisionRequestsView.as_view(), name="api-main-reprovision-requests"),
+    path("admin/devices/reprovision-requests/<int:request_id>/<str:action>/", views.MainUserReprovisionRequestsView.as_view(), name="api-main-reprovision-review"),
     path("provision/credentials/<str:device_id>/", views.DeviceProvisioningCredentialsView.as_view(), name="api-device-provision-credentials"),
     path("provision/credentials/<str:device_id>/ack/", views.DeviceCredentialAcknowledgmentView.as_view(), name="api-device-provision-ack"),
     path("auth/refresh/", views.DeviceRefreshTokenView.as_view(), name="api-device-refresh"),

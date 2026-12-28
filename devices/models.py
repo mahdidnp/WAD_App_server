@@ -43,8 +43,6 @@ class Device(models.Model):
         APPROVED = "APPROVED", "Approved"
         PROVISIONING = "PROVISIONING", "Provisioning"
         CONFIGURED = "CONFIGURED", "Configured"
-        RECONFIGURATION_PENDING = "RECONFIGURATION_PENDING", "Reconfiguration pending"
-        RECONFIGURATION_COMMAND_PENDING = "RECONFIGURATION_COMMAND_PENDING", "Reconfiguration command pending"
 
     registration_status = models.CharField(
         max_length=16,
@@ -72,16 +70,6 @@ class Device(models.Model):
     )
 
     last_registration_at = models.DateTimeField(
-        null=True,
-        blank=True,
-    )
-
-    reconfiguration_requested_at = models.DateTimeField(
-        null=True,
-        blank=True,
-    )
-
-    reconfiguration_approved_at = models.DateTimeField(
         null=True,
         blank=True,
     )
@@ -123,10 +111,13 @@ class Device(models.Model):
         blank=True,
     )
 
+    pending_device_username = models.CharField(max_length=64, blank=True)
+
     device_password_hash = models.CharField(
         max_length=128,
         blank=True,
     )
+    pending_device_password_hash = models.CharField(max_length=128, blank=True)
 
     # Store only the SHA-256 hash of the current access token.
     access_token_hash = models.CharField(
@@ -188,10 +179,9 @@ class Device(models.Model):
         blank=True,
     )
 
-    password_recovery_requested_at = models.DateTimeField(
-        null=True,
-        blank=True,
-    )
+    # ACK timestamp for the currently staged provisioning bundle; separate from
+    # acknowledgement of the credentials currently active for device login.
+    provisioning_credentials_acknowledged_at = models.DateTimeField(null=True, blank=True)
 
     token_issued_at = models.DateTimeField(
         null=True,
@@ -247,6 +237,75 @@ class Device(models.Model):
             and self.token_expires_at
             and self.token_expires_at > timezone.now()
         )
+
+
+class DeviceLoginFailure(models.Model):
+    class Status(models.TextChoices):
+        OPEN = "OPEN", "Unresolved"
+        RESOLVED = "RESOLVED", "Resolved"
+
+    device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name="login_failures")
+    reported_username = models.CharField(max_length=64, blank=True)
+    error_code = models.CharField(max_length=64, blank=True)
+    detail = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.OPEN, db_index=True)
+    occurrence_count = models.PositiveIntegerField(default=1)
+    first_failed_at = models.DateTimeField(default=timezone.now)
+    last_failed_at = models.DateTimeField(default=timezone.now, db_index=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-last_failed_at"]
+        constraints = [models.UniqueConstraint(fields=["device"], condition=Q(status="OPEN"), name="one_open_login_failure_per_device")]
+        indexes = [models.Index(fields=["status", "last_failed_at"], name="dlf_status_time_idx")]
+
+
+class DeviceProvisioningSession(models.Model):
+    class Status(models.TextChoices):
+        ACTIVE = "ACTIVE", "Active configuration session"
+        REQUESTED = "REQUESTED", "Re-provisioning requested"
+        APPROVED = "APPROVED", "Approved"
+        COMPLETED = "COMPLETED", "Completed"
+        EXPIRED = "EXPIRED", "Expired"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    session_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name="provisioning_sessions")
+    channel_name = models.CharField(max_length=255, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.ACTIVE, db_index=True)
+    connected_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-connected_at"]
+        indexes = [models.Index(fields=["device", "status", "expires_at"], name="dps_device_status_idx")]
+
+
+class DeviceReprovisionRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending approval"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+        COMPLETED = "COMPLETED", "Completed"
+        EXPIRED = "EXPIRED", "Expired"
+
+    login_failure = models.ForeignKey(DeviceLoginFailure, on_delete=models.PROTECT, related_name="reprovision_requests")
+    session = models.OneToOneField(DeviceProvisioningSession, on_delete=models.PROTECT, related_name="reprovision_request")
+    device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name="reprovision_requests")
+    requested_by = models.ForeignKey("users.Account", on_delete=models.PROTECT, related_name="device_reprovision_requests")
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING, db_index=True)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    reviewed_by = models.ForeignKey("users.Account", null=True, blank=True, on_delete=models.SET_NULL, related_name="reviewed_reprovision_requests")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-requested_at"]
+        indexes = [models.Index(fields=["status", "requested_at"], name="drr_status_time_idx")]
 
 
 class DeviceRefreshToken(models.Model):
@@ -339,7 +398,6 @@ class DeviceCommand(models.Model):
         SILENT = "SILENT", "Silent panic"
         IDENTIFY = "IDENTIFY", "Identify device"
         CUSTOM = "CUSTOM", "Custom"
-        RECONFIGURE = "RECONFIGURE", "Reconfigure device"
 
     class Status(models.TextChoices):
         PENDING = "PENDING", "Pending"

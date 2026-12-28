@@ -7,7 +7,7 @@ from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.conf import settings
 from django.utils import timezone
 
-from devices.models import Device, DeviceTelemetry, DeviceCommand
+from devices.models import Device, DeviceTelemetry, DeviceCommand, DeviceLoginFailure, DeviceProvisioningSession, DeviceReprovisionRequest
 
 
 def _headers(scope):
@@ -15,7 +15,7 @@ def _headers(scope):
 
 
 class DeviceRegistrationConsumer(AsyncJsonWebsocketConsumer):
-    """Initial registration, identification and administrator approval channel."""
+    """Initial registration and physical re-provisioning channel."""
 
     async def device_registration_approved(self, event):
         await self.send_json({
@@ -32,12 +32,15 @@ class DeviceRegistrationConsumer(AsyncJsonWebsocketConsumer):
 
         import re
         valid_device_id = bool(re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", device_id))
-        if (not expected_key or not supplied_key or
-                not hmac.compare_digest(supplied_key, expected_key) or
-                not valid_device_id):
+        api_key_matches = bool(
+            expected_key and supplied_key and hmac.compare_digest(supplied_key, expected_key)
+        )
+        if not valid_device_id or not api_key_matches:
             await self.close(code=4401)
             return
 
+        # The MAC/device ID identifies the device record. The shared API key
+        # authorizes the device to enter the registration/provisioning channel.
         self.handshake_device_id = device_id
         await self.accept()
 
@@ -74,7 +77,16 @@ class DeviceRegistrationConsumer(AsyncJsonWebsocketConsumer):
             self.device_id, self.device_pk, registration_state, approval_token = result
             self.group_name = f"register_{self.device_pk}"
             await self.channel_layer.group_add(self.group_name, self.channel_name)
-            if registration_state == "APPROVED":
+            if registration_state == "REPROVISIONING_READY":
+                self.provisioning_session_id = approval_token
+                await self.send_json({
+                    "type": "reprovisioning_ready",
+                    "device_id": self.device_id,
+                    "session_id": approval_token,
+                    "status": "WAITING_FOR_END_USER_REQUEST",
+                    "message": "Device is in configuration mode. Waiting for the assigned End User to request re-provisioning.",
+                })
+            elif registration_state == "APPROVED":
                 await self.send_json({
                     "type": "registration_approved",
                     "device_id": self.device_id,
@@ -128,28 +140,58 @@ class DeviceRegistrationConsumer(AsyncJsonWebsocketConsumer):
             },
         )
         if not created:
-            if device.configured or device.registration_status == Device.RegistrationStatus.REVOKED:
+            if device.registration_status == Device.RegistrationStatus.REVOKED:
                 return None
-            device.device_type = device_type
-            device.firmware_version = firmware
-            device.last_registration_at = now
             if (device.registration_status == Device.RegistrationStatus.APPROVED
-                    and device.credentials_acknowledged_at is None
-                    and device.provisioning_password_encrypted):
-                # A reconnect after approval receives a fresh token for the
-                # same retained credentials. The old token is invalidated.
+                    and device.provisioning_password_encrypted
+                    and device.provisioning_credentials_acknowledged_at is None):
                 import secrets
                 token = secrets.token_urlsafe(32)
                 device.provisioning_token_hash = hashlib.sha256(token.encode()).hexdigest()
                 from datetime import timedelta
-                device.provisioning_token_expires_at = now + timedelta(hours=24)
-                device.provisioning_expires_at = now + timedelta(hours=24)
+                device.provisioning_token_expires_at = now + timedelta(minutes=15)
+                device.provisioning_expires_at = now + timedelta(minutes=15)
                 device.save(update_fields=[
                     "device_type", "firmware_version", "last_registration_at",
                     "provisioning_token_hash", "provisioning_token_expires_at",
                     "provisioning_expires_at", "updated_at",
                 ])
                 return device.device_id, device.pk, "APPROVED", token
+            active_failure = DeviceLoginFailure.objects.filter(
+                device=device, status=DeviceLoginFailure.Status.OPEN
+            ).first()
+            assigned_to_end_user = bool(
+                device.owner_id and device.owner.role == "END_USER"
+            )
+            if device.configured or (assigned_to_end_user and active_failure and device.credentials_acknowledged_at):
+                if not active_failure or not assigned_to_end_user:
+                    return None
+                from datetime import timedelta
+                now = timezone.now()
+                DeviceReprovisionRequest.objects.filter(
+                    session__device=device,
+                    status=DeviceReprovisionRequest.Status.PENDING,
+                ).update(status=DeviceReprovisionRequest.Status.EXPIRED)
+                DeviceProvisioningSession.objects.filter(
+                    device=device,
+                    status__in=[DeviceProvisioningSession.Status.ACTIVE, DeviceProvisioningSession.Status.REQUESTED],
+                ).update(status=DeviceProvisioningSession.Status.CANCELLED, channel_name="", updated_at=now)
+                session = DeviceProvisioningSession.objects.create(
+                    device=device,
+                    channel_name=self.channel_name,
+                    status=DeviceProvisioningSession.Status.ACTIVE,
+                    expires_at=now + timedelta(minutes=15),
+                )
+                self.device_pk = device.pk
+                self.provisioning_session_id = str(session.session_id)
+                device.device_type = device_type
+                device.firmware_version = firmware
+                device.last_registration_at = now
+                device.save(update_fields=["device_type", "firmware_version", "last_registration_at", "updated_at"])
+                return device.device_id, device.pk, "REPROVISIONING_READY", str(session.session_id)
+            device.device_type = device_type
+            device.firmware_version = firmware
+            device.last_registration_at = now
             if device.registration_status != Device.RegistrationStatus.PENDING:
                 return None
             device.save(update_fields=["device_type", "firmware_version", "last_registration_at", "updated_at"])
@@ -178,6 +220,20 @@ class DeviceRegistrationConsumer(AsyncJsonWebsocketConsumer):
     async def disconnect(self, close_code):
         if getattr(self, "group_name", None):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
+        session_id = getattr(self, "provisioning_session_id", None)
+        if session_id:
+            await self.expire_provisioning_session(session_id, self.channel_name)
+
+    @database_sync_to_async
+    def expire_provisioning_session(self, session_id, channel_name):
+        DeviceProvisioningSession.objects.filter(
+            session_id=session_id, channel_name=channel_name,
+            status__in=[DeviceProvisioningSession.Status.ACTIVE, DeviceProvisioningSession.Status.REQUESTED],
+        ).update(status=DeviceProvisioningSession.Status.EXPIRED, channel_name="")
+        DeviceReprovisionRequest.objects.filter(
+            session__session_id=session_id,
+            status=DeviceReprovisionRequest.Status.PENDING,
+        ).update(status=DeviceReprovisionRequest.Status.EXPIRED)
 
     async def device_identify(self, event):
         await self.send_json({
@@ -192,6 +248,13 @@ class DeviceRegistrationConsumer(AsyncJsonWebsocketConsumer):
             "device_id": event["device_id"],
             "provisioning_token": event["provisioning_token"],
             "message": "Device registration approved",
+        })
+
+    async def device_reprovisioning_rejected(self, event):
+        await self.send_json({
+            "type": "reprovisioning_rejected",
+            "device_id": event["device_id"],
+            "message": "Re-provisioning was rejected by the Main User.",
         })
 
 

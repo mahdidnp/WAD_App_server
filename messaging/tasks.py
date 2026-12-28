@@ -113,3 +113,40 @@ def deliver_device_command_task(command_id):
         command.status = DeviceCommand.Status.TIMED_OUT
         command.completed_at = timezone.now()
         command.save(update_fields=["status", "completed_at", "updated_at"])
+
+
+@shared_task
+def notify_main_user_login_failure_task(failure_id):
+    from devices.models import DeviceLoginFailure
+    failure = DeviceLoginFailure.objects.select_related("device").filter(pk=failure_id).first()
+    if not failure:
+        return
+    message = (
+        "⚠️ WAD device login failure\n"
+        f"Device: {failure.device.name or failure.device.device_id}\n"
+        f"Device ID: {failure.device.device_id}\n"
+        f"Occurrences: {failure.occurrence_count}\n"
+        f"Last failure: {failure.last_failed_at:%Y-%m-%d %H:%M:%S UTC}\n"
+        "This is an informational incident; no approval is required."
+    )
+    main_ids = Account.objects.filter(role=Account.Role.MAIN_USER).values_list("id", flat=True)
+    for account_id, chat_id in TelegramAccount.objects.filter(account_id__in=main_ids).values_list("account_id", "chat_id"):
+        deliver_telegram_message_task.delay(account_id, failure.device.pk, chat_id, message)
+
+
+@shared_task
+def notify_main_user_reprovision_request_task(request_id):
+    from devices.models import DeviceReprovisionRequest
+    item = DeviceReprovisionRequest.objects.select_related("device", "requested_by", "requested_by__user").filter(pk=request_id).first()
+    if not item:
+        return
+    message = (
+        "🔐 WAD re-provisioning approval required\n"
+        f"Device: {item.device.name or item.device.device_id}\n"
+        f"Device ID: {item.device.device_id}\n"
+        f"Requested by: {item.requested_by.user.username}\n"
+        "The device is in configuration mode. Review the request in the WAD web app."
+    )
+    main_ids = Account.objects.filter(role=Account.Role.MAIN_USER).values_list("id", flat=True)
+    for account_id, chat_id in TelegramAccount.objects.filter(account_id__in=main_ids).values_list("account_id", "chat_id"):
+        deliver_telegram_message_task.delay(account_id, None, chat_id, message)

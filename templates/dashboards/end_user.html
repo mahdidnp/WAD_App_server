@@ -32,6 +32,8 @@
                 My Devices
             </button>
 
+            <button class="menu-item" data-section="login-failures">Login Failures</button>
+
             <button class="menu-item" data-section="recorded-voices">
                 Recorded Voices
             </button>
@@ -99,6 +101,16 @@
                 <p>Loading devices...</p>
             </div>
 
+        </section>
+
+        <!-- DEVICE LOGIN FAILURES / RE-PROVISIONING -->
+        <section id="login-failures-section" class="content-section">
+            <div class="section-header">
+                <h2>Device Login Failures</h2>
+                <button id="refresh-login-failures" class="secondary-button">Refresh</button>
+            </div>
+            <p class="section-description">If a device cannot log in, press its physical configuration button first. When it connects in configuration mode, request re-provisioning here. The Main User must approve before new credentials are sent.</p>
+            <div id="login-failures-container" class="device-grid"><p>Open this section to load login failures.</p></div>
         </section>
 
         <!-- RECORDED VOICES -->

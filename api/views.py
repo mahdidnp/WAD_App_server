@@ -1,6 +1,5 @@
 import re
 import secrets
-import hmac
 import hashlib
 import uuid
 from datetime import timedelta
@@ -20,7 +19,7 @@ from rest_framework.response import Response
 from django.http import FileResponse, Http404
 from rest_framework.views import APIView
 from rest_framework.authtoken.models import Token
-from devices.models import Device, DeviceCommand, DeviceTelemetry, DeviceRefreshToken, ThresholdChangeRequest, VoiceRecording
+from devices.models import Device, DeviceCommand, DeviceTelemetry, DeviceRefreshToken, ThresholdChangeRequest, VoiceRecording, DeviceLoginFailure, DeviceProvisioningSession, DeviceReprovisionRequest
 from users.models import Account, CaretakerAssignment
 from messaging.models import TelegramAccount, TelegramAccountRequest
 from .authentication import DeviceCredentialAuthentication, generate_device_username
@@ -123,13 +122,10 @@ class DeviceApprovalView(APIView):
 
     def get(self, request):
         """
-        Return new registrations and reconfiguration requests
-        waiting for Main User approval.
+        Return only new device registrations awaiting initial approval.
         """
         devices = Device.objects.filter(
-            Q(registration_status=Device.RegistrationStatus.PENDING)
-            | Q(workflow_status=Device.WorkflowStatus.RECONFIGURATION_PENDING)
-
+            registration_status=Device.RegistrationStatus.PENDING
         )
 
         return Response({
@@ -144,11 +140,7 @@ class DeviceApprovalView(APIView):
                     "registration_status": device.registration_status,
                     "workflow_status": device.workflow_status,
                     "configured": device.configured,
-                    "request_type": (
-                        "RECONFIGURATION"
-                        if device.configured
-                        else "INITIAL_REGISTRATION"
-                    ),
+                    "request_type": "INITIAL_REGISTRATION",
                 }
                 for device in devices
             ]
@@ -156,7 +148,7 @@ class DeviceApprovalView(APIView):
 
     def post(self, request, device_id):
         """
-        Approve either an initial registration or a reconfiguration request.
+        Approve an initial device registration.
         """
         with transaction.atomic():
             device = (
@@ -173,6 +165,8 @@ class DeviceApprovalView(APIView):
                 )
 
             now = timezone.now()
+            if device.configured:
+                return Response({"detail": "Configured devices use the End User re-provisioning approval workflow."}, status=409)
 
             # The approval UI may assign a user-facing name different
             # from the name initially reported by the device. Keep the
@@ -266,6 +260,10 @@ class DeviceApprovalView(APIView):
                 device.credential_hash = password_hash
                 device.configured = False
                 device.credentials_created_at = now
+                device.credentials_acknowledged_at = None
+                device.provisioning_credentials_acknowledged_at = None
+                device.pending_device_username = ""
+                device.pending_device_password_hash = ""
                 device.provisioning_token_hash = hash_device_token(provisioning_token)
                 device.provisioning_token_expires_at = now + timedelta(hours=24)
                 device.provisioning_expires_at = now + timedelta(hours=24)
@@ -273,7 +271,9 @@ class DeviceApprovalView(APIView):
                 device.save(update_fields=[
                     "name", "registration_status", "workflow_status", "approved_at",
                     "approved_by", "device_username", "device_password_hash",
-                    "credential_hash", "configured", "credentials_created_at",
+                    "credential_hash",
+                    "configured", "credentials_created_at", "credentials_acknowledged_at",
+                    "provisioning_credentials_acknowledged_at", "pending_device_username", "pending_device_password_hash",
                     "provisioning_token_hash", "provisioning_token_expires_at",
                     "provisioning_expires_at", "provisioning_password_encrypted", "updated_at",
                 ])
@@ -293,67 +293,7 @@ class DeviceApprovalView(APIView):
                 })
 
 
-            # ------------------------------------------
-            # RECONFIGURATION
-            # ------------------------------------------
-            if (
-                device.workflow_status
-                != Device.WorkflowStatus.RECONFIGURATION_PENDING
-            ):
-                return Response(
-                    {
-                        "detail": "This device has no pending reconfiguration request.",
-                        "workflow_status": device.workflow_status,
-                    },
-                    status=status.HTTP_409_CONFLICT,
-                )
-
-            # Do not create a duplicate pending command.
-            existing_command = DeviceCommand.objects.filter(
-                device=device,
-                command=DeviceCommand.CommandType.RECONFIGURE,
-                status__in=[
-                    DeviceCommand.Status.PENDING,
-                    DeviceCommand.Status.DELIVERED,
-                ],
-            ).first()
-
-            if existing_command:
-                return Response(
-                    {
-                        "detail": "A reconfiguration command is already pending.",
-                        "command_id": str(existing_command.command_id),
-                    },
-                    status=status.HTTP_409_CONFLICT,
-                )
-
-            command = DeviceCommand.objects.create(
-                device=device,
-                command=DeviceCommand.CommandType.RECONFIGURE,
-                payload={
-                    "action": "reconfigure",
-                },
-                requested_by=account_for(request.user),
-            )
-
-            device.workflow_status = (
-                Device.WorkflowStatus.RECONFIGURATION_COMMAND_PENDING
-            )
-            device.reconfiguration_approved_at = now
-
-            device.save(update_fields=[
-                "name",
-                "workflow_status",
-                "reconfiguration_approved_at",
-                "updated_at",
-            ])
-
-        return Response({
-            "detail": "Reconfiguration approved. Command created.",
-            "device_id": device.device_id,
-            "command_id": str(command.command_id),
-            "workflow_status": device.workflow_status,
-        }, status=status.HTTP_201_CREATED)
+            return Response({"detail": "Device is not awaiting initial registration approval."}, status=409)
 
 class DeviceBootstrapRegistrationView(APIView):
     """Legacy HTTP registration endpoint intentionally disabled.
@@ -388,7 +328,7 @@ class DeviceProvisioningCredentialsView(APIView):
                 provisioning_token_hash=hash_device_token(token),
                 provisioning_token_expires_at__gt=now,
                 registration_status=Device.RegistrationStatus.APPROVED,
-                credentials_acknowledged_at__isnull=True,
+                provisioning_credentials_acknowledged_at__isnull=True,
             ).first()
             if not device:
                 return Response({"detail": "Invalid, expired, or already acknowledged provisioning token."}, status=401)
@@ -402,7 +342,8 @@ class DeviceProvisioningCredentialsView(APIView):
                 return Response({"detail": "Stored provisioning credentials could not be decrypted."}, status=500)
             return Response({
                 "status": "success", "device_id": device.device_id,
-                "username": device.device_username, "password": password,
+                "username": device.pending_device_username or device.device_username,
+                "password": password,
             })
 
 
@@ -432,16 +373,16 @@ class DeviceCredentialAcknowledgmentView(APIView):
             ).first()
             if not device:
                 return Response({"detail": "Invalid provisioning token."}, status=401)
-            if device.credentials_acknowledged_at is None:
+            if device.provisioning_credentials_acknowledged_at is None:
                 if not device.provisioning_token_expires_at or device.provisioning_token_expires_at <= now:
                     return Response({"detail": "Provisioning token expired."}, status=401)
-                device.credentials_acknowledged_at = now
+                device.provisioning_credentials_acknowledged_at = now
                 device.provisioning_ack_token_hash = device.provisioning_token_hash
                 device.provisioning_token_hash = ""
                 device.provisioning_token_expires_at = None
                 device.provisioning_password_encrypted = ""
                 device.save(update_fields=[
-                    "credentials_acknowledged_at", "provisioning_ack_token_hash",
+                    "provisioning_credentials_acknowledged_at", "provisioning_ack_token_hash",
                     "provisioning_token_hash", "provisioning_token_expires_at",
                     "provisioning_password_encrypted", "updated_at",
                 ])
@@ -449,42 +390,234 @@ class DeviceCredentialAcknowledgmentView(APIView):
 
 
 
-class DevicePasswordRecoveryRequestView(APIView):
-    """Accept a device recovery request without disclosing account existence.
 
-    serial_number is intentionally not accessed or processed.
-    The actual credential recovery and delivery procedure remains separate.
-    """
+
+class DeviceLoginFailureReportView(APIView):
+    """Record an unauthenticated device login failure, identified by MAC and authorized by the shared device API key."""
     authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
-        device_id = request.data.get("device_id", "")
-        username = request.data.get("username", "")
-        device_type = request.data.get("device_type", "")
-        firmware_version = request.data.get("firmware_version", "")
+        supplied_key = request.headers.get("X-Device-API-Key", "")
+        expected_key = getattr(settings, "DEVICE_API_KEY", "")
+        if not expected_key or not supplied_key or not secrets.compare_digest(supplied_key, expected_key):
+            return Response({"detail": "Invalid device API key."}, status=401)
 
-        # Do not read request.data["serial_number"].
-        if isinstance(device_id, str) and isinstance(username, str):
-            device = Device.objects.filter(
-                device_id=device_id.strip().lower(),
-                device_username=username.strip().lower(),
-                registration_status=Device.RegistrationStatus.APPROVED,
-                configured=True,
+        device_id = str(request.data.get("device_id", "")).strip().lower()
+        username = str(request.data.get("username", "")).strip().lower()
+        device = Device.objects.filter(
+            device_id=device_id,
+            owner__role=Account.Role.END_USER,
+            registration_status=Device.RegistrationStatus.APPROVED,
+            credentials_acknowledged_at__isnull=False,
+        ).first()
+        if not device:
+            return Response({"status": "recorded", "message": "Login failure report received."}, status=202)
+        if device:
+            now = timezone.now()
+            failure, created = DeviceLoginFailure.objects.get_or_create(
+                device=device, status=DeviceLoginFailure.Status.OPEN,
+                defaults={
+                    "reported_username": username[:64],
+                    "error_code": str(request.data.get("error_code", "LOGIN_INVALID_CREDENTIALS"))[:64],
+                    "detail": "Device authentication failed.",
+                    "first_failed_at": now,
+                    "last_failed_at": now,
+                },
+            )
+            if not created:
+                failure.occurrence_count += 1
+                failure.reported_username = username[:64]
+                failure.error_code = str(request.data.get("error_code", "LOGIN_INVALID_CREDENTIALS"))[:64]
+                failure.last_failed_at = now
+                failure.save(update_fields=["occurrence_count", "reported_username", "error_code", "last_failed_at", "updated_at"])
+            if created:
+                from messaging.tasks import notify_main_user_login_failure_task
+                transaction.on_commit(lambda: notify_main_user_login_failure_task.delay(failure.pk))
+        # Keep a non-enumerating response for unknown device IDs.
+        return Response({"status": "recorded", "message": "Login failure report received."}, status=202)
+
+
+class EndUserLoginFailuresView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        account = account_for(request.user)
+        if account.role != Account.Role.END_USER:
+            raise PermissionDenied("Only the assigned End User can view these login failures.")
+        failures = DeviceLoginFailure.objects.filter(
+            device__owner=account, status=DeviceLoginFailure.Status.OPEN
+        ).select_related("device")
+        now = timezone.now()
+        results = []
+        for failure in failures:
+            session = DeviceProvisioningSession.objects.filter(
+                device=failure.device,
+                status=DeviceProvisioningSession.Status.ACTIVE,
+                channel_name__gt="",
+                expires_at__gt=now,
+            ).order_by("-connected_at").first()
+            latest_request = DeviceReprovisionRequest.objects.filter(
+                login_failure=failure,
+            ).order_by("-requested_at").first()
+            pending = bool(latest_request and latest_request.status == DeviceReprovisionRequest.Status.PENDING)
+            results.append({
+                "id": failure.pk,
+                "device_id": failure.device.device_id,
+                "device_name": failure.device.name,
+                "error_code": failure.error_code,
+                "occurrence_count": failure.occurrence_count,
+                "last_failed_at": failure.last_failed_at,
+                "configuration_mode": bool(session),
+                "provisioning_session_id": str(session.session_id) if session else None,
+                "request_pending": pending,
+                "request_status": latest_request.status if latest_request else None,
+            })
+        return Response({"login_failures": results})
+
+
+class EndUserReprovisionRequestView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        account = account_for(request.user)
+        if account.role != Account.Role.END_USER:
+            raise PermissionDenied("Only an End User can request re-provisioning.")
+        session_id = request.data.get("session_id")
+        now = timezone.now()
+        with transaction.atomic():
+            session = DeviceProvisioningSession.objects.select_for_update().select_related("device").filter(
+                session_id=session_id,
+                status=DeviceProvisioningSession.Status.ACTIVE,
+                channel_name__gt="",
+                expires_at__gt=now,
+                device__owner=account,
+                device__registration_status=Device.RegistrationStatus.APPROVED,
+                device__credentials_acknowledged_at__isnull=False,
             ).first()
-            if device:
-                # Optional metadata is checked only when supplied.
-                type_matches = not device_type or device_type == device.device_type
-                firmware_matches = not firmware_version or firmware_version == device.firmware_version
-                if type_matches and firmware_matches:
-                    device.password_recovery_requested_at = timezone.now()
-                    device.save(update_fields=["password_recovery_requested_at", "updated_at"])
+            if not session:
+                raise ValidationError("The device is not currently connected in configuration mode, or it is not assigned to your account.")
+            failure = DeviceLoginFailure.objects.filter(
+                device=session.device, status=DeviceLoginFailure.Status.OPEN
+            ).first()
+            if not failure:
+                raise ValidationError("There is no unresolved login failure for this device.")
+            existing = DeviceReprovisionRequest.objects.filter(
+                session=session,
+                status=DeviceReprovisionRequest.Status.PENDING,
+            ).first()
+            if existing:
+                return Response({"detail": "A re-provisioning request is already pending approval.", "request_id": existing.pk}, status=200)
+            reprovision_request = DeviceReprovisionRequest.objects.create(
+                login_failure=failure, session=session, device=session.device,
+                requested_by=account, status=DeviceReprovisionRequest.Status.PENDING,
+            )
+            session.status = DeviceProvisioningSession.Status.REQUESTED
+            session.save(update_fields=["status", "updated_at"])
+        from messaging.tasks import notify_main_user_reprovision_request_task
+        transaction.on_commit(lambda: notify_main_user_reprovision_request_task.delay(reprovision_request.pk))
+        return Response({"detail": "Re-provisioning request sent to the Main User.", "request_id": reprovision_request.pk}, status=201)
 
-        # Same response for valid and invalid identifiers. Never return a password.
-        return Response({
-            "status": "pending",
-            "message": "Password recovery request received",
-        }, status=status.HTTP_202_ACCEPTED)
+
+class MainUserLoginFailuresView(APIView):
+    permission_classes = [IsMainClient]
+
+    def get(self, request):
+        failures = DeviceLoginFailure.objects.filter(
+            status=DeviceLoginFailure.Status.OPEN
+        ).select_related("device", "device__owner", "device__owner__user")
+        return Response({"login_failures": [{
+            "id": item.pk, "device_id": item.device.device_id,
+            "device_name": item.device.name,
+            "end_user": item.device.owner.user.username if item.device.owner else None,
+            "occurrence_count": item.occurrence_count,
+            "error_code": item.error_code,
+            "first_failed_at": item.first_failed_at,
+            "last_failed_at": item.last_failed_at,
+        } for item in failures]})
+
+
+class MainUserReprovisionRequestsView(APIView):
+    permission_classes = [IsMainClient]
+
+    def get(self, request):
+        requests_qs = DeviceReprovisionRequest.objects.filter(
+            status=DeviceReprovisionRequest.Status.PENDING
+        ).select_related("device", "requested_by", "requested_by__user", "login_failure", "session")
+        return Response({"requests": [{
+            "id": item.pk, "device_id": item.device.device_id,
+            "device_name": item.device.name,
+            "end_user": item.requested_by.user.username,
+            "requested_at": item.requested_at,
+            "session_id": str(item.session.session_id),
+            "session_active": item.session.expires_at > timezone.now() and bool(item.session.channel_name),
+            "failure_id": item.login_failure_id,
+        } for item in requests_qs]})
+
+    def post(self, request, request_id, action):
+        if action not in {"approve", "reject"}:
+            raise ValidationError("Action must be approve or reject.")
+        from cryptography.fernet import Fernet
+        import base64
+        now = timezone.now()
+        with transaction.atomic():
+            item = DeviceReprovisionRequest.objects.select_for_update().select_related("device", "session", "login_failure").filter(pk=request_id).first()
+            if not item or item.status != DeviceReprovisionRequest.Status.PENDING:
+                return Response({"detail": "Pending re-provisioning request not found."}, status=404)
+            if item.session.expires_at <= now:
+                item.status = DeviceReprovisionRequest.Status.EXPIRED
+                item.session.status = DeviceProvisioningSession.Status.EXPIRED
+                item.session.save(update_fields=["status", "updated_at"])
+                item.save(update_fields=["status"])
+                return Response({"detail": "The device configuration session has expired. The End User must retry."}, status=409)
+            if item.session.status != DeviceProvisioningSession.Status.REQUESTED:
+                return Response({"detail": "This provisioning session is no longer awaiting approval."}, status=409)
+            item.reviewed_by = account_for(request.user)
+            item.reviewed_at = now
+            if action == "reject":
+                item.status = DeviceReprovisionRequest.Status.REJECTED
+                item.session.status = DeviceProvisioningSession.Status.CANCELLED
+                item.session.channel_name = ""
+                item.session.save(update_fields=["status", "channel_name", "updated_at"])
+                item.save(update_fields=["status", "reviewed_by", "reviewed_at"])
+                event = {"type": "device.reprovisioning_rejected", "device_id": item.device.device_id}
+                transaction.on_commit(lambda: send_device_event(f"register_{item.device.pk}", event))
+                return Response({"detail": "Re-provisioning request rejected."})
+
+            device = Device.objects.select_for_update().get(pk=item.device_id)
+            if not item.session.channel_name:
+                # Approval is persisted but cannot be delivered to a disconnected WebSocket.
+                return Response({"detail": "The device has disconnected. Ask the End User to reconnect it in configuration mode and submit a new request."}, status=409)
+
+            password = secrets.token_urlsafe(32)
+            generated_username = generate_device_username(device.device_id)
+            provisioning_token = secrets.token_urlsafe(32)
+            encryption_material = (settings.DEVICE_CREDENTIAL_ENCRYPTION_KEY or settings.SECRET_KEY).encode()
+            encryption_key = base64.urlsafe_b64encode(hashlib.sha256(encryption_material).digest())
+            encrypted_password = Fernet(encryption_key).encrypt(password.encode()).decode()
+            device.pending_device_username = generated_username
+            device.pending_device_password_hash = make_password(password)
+            device.workflow_status = Device.WorkflowStatus.PROVISIONING
+            device.credentials_created_at = now
+            device.provisioning_credentials_acknowledged_at = None
+            device.provisioning_token_hash = hash_device_token(provisioning_token)
+            device.provisioning_ack_token_hash = ""
+            device.provisioning_token_expires_at = now + timedelta(minutes=15)
+            device.provisioning_expires_at = now + timedelta(minutes=15)
+            device.provisioning_password_encrypted = encrypted_password
+            device.save(update_fields=[
+                "pending_device_username", "pending_device_password_hash",
+                "workflow_status", "credentials_created_at", "provisioning_credentials_acknowledged_at",
+                "provisioning_token_hash", "provisioning_ack_token_hash", "provisioning_token_expires_at", "provisioning_expires_at",
+                "provisioning_password_encrypted", "updated_at",
+            ])
+            item.status = DeviceReprovisionRequest.Status.APPROVED
+            item.session.status = DeviceProvisioningSession.Status.APPROVED
+            item.session.save(update_fields=["status", "updated_at"])
+            item.save(update_fields=["status", "reviewed_by", "reviewed_at"])
+            event = {"type": "device.registration_approved", "device_id": device.device_id, "provisioning_token": provisioning_token}
+            transaction.on_commit(lambda: send_device_event(f"register_{device.pk}", event))
+        return Response({"detail": "Re-provisioning approved. The server has started provisioning.", "device_id": device.device_id, "device_username": generated_username})
 
 
 class DeviceRefreshTokenView(APIView):
@@ -554,6 +687,10 @@ class DeviceRejectionView(APIView):
         device.workflow_status = Device.WorkflowStatus.PENDING_APPROVAL
         device.provisioning_token_hash = ""
         device.provisioning_ack_token_hash = ""
+        device.provisioning_password_encrypted = ""
+        device.pending_device_username = ""
+        device.pending_device_password_hash = ""
+        device.provisioning_credentials_acknowledged_at = None
         device.provisioning_token_expires_at = None
         device.provisioning_expires_at = None
         device.save(update_fields=[
@@ -561,6 +698,10 @@ class DeviceRejectionView(APIView):
             "workflow_status",
             "provisioning_token_hash",
             "provisioning_ack_token_hash",
+            "provisioning_password_encrypted",
+            "pending_device_username",
+            "pending_device_password_hash",
+            "provisioning_credentials_acknowledged_at",
             "provisioning_token_expires_at",
             "provisioning_expires_at",
             "updated_at",
@@ -959,13 +1100,6 @@ class DeviceCommandAckView(APIView):
                 "status", "acknowledgment", "error_message",
                 "completed_at", "updated_at",
             ])
-
-            if (
-                command.command == DeviceCommand.CommandType.RECONFIGURE
-                and success
-            ):
-                device.workflow_status = Device.WorkflowStatus.CONFIGURED
-                device.save(update_fields=["workflow_status", "updated_at"])
 
         return Response({
             "acknowledged": True,
@@ -1795,9 +1929,8 @@ class DeviceLoginView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         device = Device.objects.filter(
-            device_username=username,
+            Q(device_username=username) | Q(pending_device_username=username),
             registration_status=Device.RegistrationStatus.APPROVED,
-            credentials_acknowledged_at__isnull=False,
         ).first()
 
         if not device:
@@ -1806,15 +1939,23 @@ class DeviceLoginView(APIView):
                 "detail": "Username or password is incorrect, or the device is not approved.",
             }, status=status.HTTP_401_UNAUTHORIZED)
 
-        password_hash = (
-            device.device_password_hash
-            or device.credential_hash
+        pending_credentials_match = bool(
+            device.pending_device_username
+            and username == device.pending_device_username
+            and device.provisioning_credentials_acknowledged_at is not None
+            and device.pending_device_password_hash
+            and check_password(password, device.pending_device_password_hash)
         )
-
-        if not password_hash or not check_password(
-            password,
-            password_hash,
-        ):
+        active_password_hash = device.device_password_hash or device.credential_hash
+        active_credentials_match = bool(
+            username == device.device_username
+            and (device.credentials_acknowledged_at is not None
+                 or device.provisioning_credentials_acknowledged_at is not None)
+            and active_password_hash
+            and check_password(password, active_password_hash)
+        )
+        using_pending_credentials = pending_credentials_match
+        if not pending_credentials_match and not active_credentials_match:
             return Response({
                 "error_code": "LOGIN_INVALID_CREDENTIALS",
                 "detail": "Username or password is incorrect, or the device is not approved.",
@@ -1838,6 +1979,41 @@ class DeviceLoginView(APIView):
                 device=device, revoked_at__isnull=True,
             ).update(revoked_at=now)
 
+            if using_pending_credentials:
+                device.device_username = device.pending_device_username
+                device.device_password_hash = device.pending_device_password_hash
+                device.credential_hash = device.pending_device_password_hash
+                device.pending_device_username = ""
+                device.pending_device_password_hash = ""
+                device.credentials_acknowledged_at = now
+            elif device.pending_device_username:
+                # The still-valid old credentials succeeded before the device used
+                # the staged bundle; cancel that unused staged provisioning.
+                device.pending_device_username = ""
+                device.pending_device_password_hash = ""
+                device.provisioning_password_encrypted = ""
+                device.provisioning_token_hash = ""
+                device.provisioning_ack_token_hash = ""
+                device.provisioning_token_expires_at = None
+                device.provisioning_expires_at = None
+                device.provisioning_credentials_acknowledged_at = None
+                DeviceReprovisionRequest.objects.filter(
+                    device=device, status=DeviceReprovisionRequest.Status.APPROVED,
+                ).update(status=DeviceReprovisionRequest.Status.COMPLETED, completed_at=now)
+                DeviceProvisioningSession.objects.filter(
+                    device=device, status=DeviceProvisioningSession.Status.APPROVED,
+                ).update(status=DeviceProvisioningSession.Status.COMPLETED, channel_name="")
+            elif device.credentials_acknowledged_at is None:
+                # Initial registration: first successful login activates the credentials.
+                device.credentials_acknowledged_at = now
+
+            if using_pending_credentials or device.credentials_acknowledged_at is not None:
+                device.provisioning_token_hash = ""
+                device.provisioning_ack_token_hash = ""
+                device.provisioning_token_expires_at = None
+                device.provisioning_expires_at = None
+                device.provisioning_credentials_acknowledged_at = None
+
             device.access_token_hash = hash_device_token(
                 access_token
             )
@@ -1853,6 +2029,12 @@ class DeviceLoginView(APIView):
                 "token_issued_at",
                 "configured",
                 "workflow_status",
+                "device_username", "device_password_hash", "credential_hash",
+                "pending_device_username", "pending_device_password_hash",
+                "credentials_acknowledged_at", "provisioning_password_encrypted",
+                "provisioning_token_hash",
+                "provisioning_ack_token_hash", "provisioning_token_expires_at", "provisioning_expires_at",
+                "provisioning_credentials_acknowledged_at",
                 "last_seen_at",
                 "updated_at",
             ])
@@ -1862,6 +2044,19 @@ class DeviceLoginView(APIView):
                 token_hash=hash_device_token(refresh_token),
                 expires_at=refresh_expires_at,
             )
+            open_failures = DeviceLoginFailure.objects.filter(
+                device=device, status=DeviceLoginFailure.Status.OPEN
+            )
+            failure_ids = list(open_failures.values_list("id", flat=True))
+            open_failures.update(status=DeviceLoginFailure.Status.RESOLVED, resolved_at=now)
+            if failure_ids:
+                DeviceReprovisionRequest.objects.filter(
+                    login_failure_id__in=failure_ids,
+                    status=DeviceReprovisionRequest.Status.APPROVED,
+                ).update(status=DeviceReprovisionRequest.Status.COMPLETED, completed_at=now)
+                DeviceProvisioningSession.objects.filter(
+                    device=device, status=DeviceProvisioningSession.Status.APPROVED,
+                ).update(status=DeviceProvisioningSession.Status.COMPLETED, channel_name="")
 
         return Response({
             "device_id": device.device_id,

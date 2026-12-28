@@ -1,6 +1,7 @@
 
 import argparse
 import json
+import os
 import urllib.error
 import urllib.request
 from datetime import datetime
@@ -44,6 +45,7 @@ def main():
     parser.add_argument("--password", required=True)
     parser.add_argument("--device-type", default="WAD_DEVICE_A")
     parser.add_argument("--firmware", default="SIM-1.0")
+    parser.add_argument("--device-api-key", default=os.environ.get("DEVICE_API_KEY", ""))
 
     args = parser.parse_args()
     base = args.server.rstrip("/") + "/"
@@ -59,7 +61,7 @@ def main():
     )
 
     if status == 200:
-        print("\nLogin successful. No recovery request needed.")
+        print("\nLogin successful. No login failure report needed.")
         return
 
     if status != 401:
@@ -67,29 +69,45 @@ def main():
         return
 
     print("\n========== LOGIN FAILED ==========")
-    print("Device is requesting password recovery.")
+    print("Device is reporting a login failure.")
 
     print("\n========== DEVICE -> SERVER ==========")
 
-    recovery_data = {
+    failure_data = {
         "device_id": args.device_id,
         "username": args.username,
         "device_type": args.device_type,
         "firmware_version": args.firmware,
     }
 
-    print(json.dumps(recovery_data, indent=2))
+    print(json.dumps(failure_data, indent=2))
 
-    status, result = request(
-        base + "auth/forgot-password/",
-        recovery_data,
+    report_request = urllib.request.Request(
+        base + "devices/login-failures/report/",
+        data=json.dumps(failure_data).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            **({"X-Device-API-Key": args.device_api_key} if args.device_api_key else {}),
+        },
+        method="POST",
     )
+    try:
+        with urllib.request.urlopen(report_request, timeout=20) as response:
+            status = response.status
+            result = json.loads(response.read().decode())
+            print(f"\nSERVER RESPONSE: HTTP {status}")
+            print(json.dumps(result, indent=2))
+    except urllib.error.HTTPError as error:
+        status = error.code
+        result = json.loads(error.read().decode() or "{}")
+        print(f"\nSERVER RESPONSE: HTTP {status}")
+        print(json.dumps(result, indent=2))
 
     if status == 202:
-        print("\nRecovery request accepted.")
+        print("\nLogin failure report accepted.")
         print("Timestamp:", datetime.now().astimezone().isoformat())
     else:
-        print("\nRecovery request failed.")
+        print("\nLogin failure report failed. Check --device-api-key or DEVICE_API_KEY.")
 
 
 if __name__ == "__main__":

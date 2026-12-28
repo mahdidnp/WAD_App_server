@@ -16,6 +16,7 @@ document.addEventListener("DOMContentLoaded", () => {
         users: "Users",
         telegram: "Telegram Management",
         "device-requests": "Device Requests",
+        "login-failures": "Device Login Failures",
         "device-assignment": "Device Assignment",
         "caretaker-assignment": "Caretaker Assignment",
         "recorded-voices": "Recorded Voices",
@@ -194,7 +195,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (sectionName === "device-requests") {
             loadDeviceRequests();
+            loadReprovisionRequests();
         }
+        if (sectionName === "login-failures") loadLoginFailures();
 
         if (sectionName === "users") {
             loadUsers();
@@ -327,7 +330,7 @@ document.addEventListener("DOMContentLoaded", () => {
     );
 
     // --------------------------------------------------
-    // DEVICE REGISTRATION AND RECONFIGURATION
+    // INITIAL DEVICE REGISTRATION
     // --------------------------------------------------
 
     let pendingApprovalDeviceId = null;
@@ -395,11 +398,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     registrationStatus === "APPROVED"
                 );
 
-            const isReconfiguration =
-                configured &&
-                workflowStatus === "RECONFIGURATION_PENDING";
-
-            if (isNewRegistration || isReconfiguration) {
+            if (isNewRegistration) {
 
                 const identifyButton = makeButton(
                     "Identify",
@@ -408,9 +407,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 );
 
                 const approveButton = makeButton(
-                    isReconfiguration
-                        ? "Approve reconfiguration"
-                        : "Approve",
+                    "Approve",
                     "primary-button",
                     () => openApproveModal(deviceId)
                 );
@@ -551,10 +548,55 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
 
-    $("refresh-device-requests").addEventListener(
-        "click",
-        loadDeviceRequests
-    );
+    $("refresh-device-requests").addEventListener("click", () => {
+        loadDeviceRequests();
+        loadReprovisionRequests();
+    });
+
+    async function loadLoginFailures() {
+        setLoading("login-failures-table", 6);
+        try {
+            const response = await API.get("/admin/devices/login-failures/");
+            const failures = response.login_failures || [];
+            const tbody = $("login-failures-table"); tbody.replaceChildren();
+            if (!failures.length) return setEmpty("login-failures-table", 6, "No unresolved device login failures.");
+            failures.forEach(item => {
+                const row = document.createElement("tr");
+                row.append(makeCell(`${item.device_name || item.device_id} (${item.device_id})`), makeCell(item.end_user || "Unassigned"), makeCell(item.occurrence_count), makeCell(formatDate(item.first_failed_at)), makeCell(formatDate(item.last_failed_at)), makeCell("Unresolved"));
+                tbody.appendChild(row);
+            });
+        } catch (error) { showErrorInTable("login-failures-table", 6, error.message); }
+    }
+
+    async function loadReprovisionRequests() {
+        setLoading("reprovision-requests-table", 5);
+        try {
+            const response = await API.get("/admin/devices/reprovision-requests/");
+            const requests = response.requests || [];
+            const tbody = $("reprovision-requests-table"); tbody.replaceChildren();
+            if (!requests.length) return setEmpty("reprovision-requests-table", 5, "No pending re-provisioning requests.");
+            requests.forEach(item => {
+                const row = document.createElement("tr");
+                row.append(makeCell(`${item.device_name || item.device_id} (${item.device_id})`), makeCell(item.end_user), makeCell(formatDate(item.requested_at)), makeCell(item.session_active ? "Connected" : "Disconnected"));
+                const action = document.createElement("td");
+                const approve = makeButton("Approve", "primary-button", () => reviewReprovisionRequest(item.id, "approve"));
+                const reject = makeButton("Reject", "danger-button", () => reviewReprovisionRequest(item.id, "reject"));
+                approve.disabled = !item.session_active;
+                action.append(approve, document.createTextNode(" "), reject); row.appendChild(action); tbody.appendChild(row);
+            });
+        } catch (error) { showErrorInTable("reprovision-requests-table", 5, error.message); }
+    }
+
+    async function reviewReprovisionRequest(id, action) {
+        if (!confirm(`Are you sure you want to ${action} this re-provisioning request?`)) return;
+        try {
+            const result = await API.post(`/admin/devices/reprovision-requests/${id}/${action}/`, {});
+            showNotification(result.detail || `Request ${action}d.`);
+            await Promise.all([loadReprovisionRequests(), loadLoginFailures(), loadDevices()]);
+        } catch (error) { showNotification(error.message, "error"); await loadReprovisionRequests(); }
+    }
+
+    $("refresh-login-failures").addEventListener("click", loadLoginFailures);
 
     // --------------------------------------------------
     // USERS

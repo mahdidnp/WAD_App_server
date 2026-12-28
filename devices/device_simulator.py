@@ -95,7 +95,7 @@ async def refresh_or_login(api, refresh_token, username, password):
 
     login = await asyncio.to_thread(
         api.request, "POST", "auth/login/",
-        {"username": username, "password": password},
+        {"username": username, "password": password, "device_id": device_id},
     )
     access_token = login.get("access_token")
     new_refresh_token = login.get("refresh_token")
@@ -283,6 +283,28 @@ async def run_main_communication(server, device_id, access_token, refresh_token,
                 log(f"Ignoring unexpected WebSocket message: {response}")
 
 
+async def report_login_failure(args, device_id, username, error):
+    log("DEVICE LOGIN FAILED; reporting the incident to the server.")
+    if not args.api_key:
+        log("Cannot report login failure: DEVICE_API_KEY is missing.")
+        return
+    report_headers = {"X-Device-API-Key": args.api_key}
+    report_api = DeviceAPI(args.server, report_headers)
+    await asyncio.to_thread(
+        report_api.request,
+        "POST",
+        "devices/login-failures/report/",
+        {
+            "device_id": device_id,
+            "username": username,
+            "device_type": args.device_type,
+            "firmware_version": args.firmware,
+            "error_code": error.get("error_code", "LOGIN_INVALID_CREDENTIALS") if isinstance(error, dict) else "LOGIN_INVALID_CREDENTIALS",
+        },
+    )
+    log("Login failure report accepted by the server.")
+
+
 async def run_flow(args):
     device_id = args.mac.strip().lower()
 
@@ -296,8 +318,14 @@ async def run_flow(args):
             login_api.request,
             "POST",
             "auth/login/",
-            {"username": args.username, "password": args.password},
+            {"username": args.username, "password": args.password, "device_id": device_id},
+            True,
         )
+        if login.get("_http_status") == 401:
+            await report_login_failure(args, device_id, args.username, login)
+            return
+        if login.get("_http_status"):
+            raise RuntimeError(f"Device login failed: {login}")
         access_token = login.get("access_token")
         refresh_token = login.get("refresh_token")
         if not access_token or not refresh_token:
@@ -310,10 +338,12 @@ async def run_flow(args):
         return
 
     if not args.api_key:
-        raise ValueError("Provide --api-key or set DEVICE_API_KEY in the simulator environment.")
+        raise ValueError("Provide --api-key (or set DEVICE_API_KEY) for device registration and provisioning.")
 
     registration_uri = ws_url_from_http(args.server, "/ws/device/register/")
-    headers = {"X-API-Key": args.api_key, "X-Device-ID": device_id}
+    headers = {"X-Device-ID": device_id}
+    if args.api_key:
+        headers["X-API-Key"] = args.api_key
     api = DeviceAPI(args.server)
 
     log("STARTING DEVICE REGISTRATION")
@@ -374,8 +404,14 @@ async def run_flow(args):
     login_api = DeviceAPI(args.server)
     login = await asyncio.to_thread(
         login_api.request, "POST", "auth/login/",
-        {"username": username, "password": password},
+        {"username": username, "password": password, "device_id": device_id},
+        True,
     )
+    if login.get("_http_status") == 401:
+        await report_login_failure(args, device_id, username, login)
+        return
+    if login.get("_http_status"):
+        raise RuntimeError(f"Device login failed: {login}")
     access_token = login.get("access_token")
     refresh_token = login.get("refresh_token")
     if not access_token or not refresh_token:

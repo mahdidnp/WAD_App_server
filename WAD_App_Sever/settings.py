@@ -86,12 +86,22 @@ WSGI_APPLICATION = 'WAD_App_Sever.wsgi.application'
 
 ASGI_APPLICATION = 'WAD_App_Sever.asgi.application'
 
-# Django Channels
-# In-memory channel layer keeps HTTP and WebSocket in the same process
-# (served by Daphne), which is what the device provisioning flow relies on.
+# Django Channels: Redis is shared by the HTTP approval API and device
+# WebSocket workers, so approval events reach the process holding the device session.
 CHANNEL_LAYERS = {
     "default": {
-        "BACKEND": "channels.layers.InMemoryChannelLayer",
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {
+            "hosts": [
+                {
+                    "address": os.environ.get(
+                        "CHANNEL_REDIS_URL",
+                        "redis://localhost:6379/2",
+                    ),
+                    "socket_timeout": None,
+                }
+            ],
+        },
     },
 }
 
