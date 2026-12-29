@@ -96,14 +96,81 @@ def _format_payload(payload):
 
 @shared_task
 def notify_main_user_deactivation_task(caretaker_id, uncovered_end_user_ids):
-    caretaker = Account.objects.select_related("user").filter(pk=caretaker_id).first()
-    if not caretaker: return
-    text = (f"Caretaker {caretaker.user.username} requested shift deactivation, "
-            f"but coverage is incomplete. Uncovered End User account IDs: {uncovered_end_user_ids}. "
-            "The caretaker remains active until the Main Client resolves the request.")
-    main_ids = Account.objects.filter(role=Account.Role.MAIN_USER).values_list("id", flat=True)
-    for account_id, chat_id in TelegramAccount.objects.filter(account_id__in=main_ids).values_list("account_id", "chat_id"):
-        deliver_telegram_message_task.delay(account_id, None, chat_id, text)
+    caretaker = Account.objects.select_related("user").filter(
+        pk=caretaker_id,
+        role=Account.Role.CARETAKER,
+    ).first()
+    if not caretaker:
+        return
+
+    caretaker_name = caretaker.full_name.strip() or caretaker.user.username
+    text = (
+        "⚠️ WAD caretaker shift deactivation blocked\n"
+        f"Caretaker: {caretaker_name} (@{caretaker.user.username})\n"
+        "Reason: No other active caretaker is currently covering one or more "
+        "of this caretaker's assigned End Users.\n"
+        "caretaker's shift remains active until coverage is available "
+        "and the deactivation request is resolved."
+    )
+
+    main_ids = Account.objects.filter(
+        role=Account.Role.MAIN_USER,
+    ).values_list("id", flat=True)
+    for account_id, chat_id in TelegramAccount.objects.filter(
+        account_id__in=main_ids,
+    ).values_list("account_id", "chat_id"):
+        deliver_telegram_message_task.delay(
+            account_id,
+            None,
+            chat_id,
+            text,
+        )
+
+
+@shared_task
+def notify_main_user_threshold_request_task(request_id):
+    from devices.models import ThresholdChangeRequest
+
+    threshold_request = (
+        ThresholdChangeRequest.objects
+        .select_related(
+            "device",
+            "requested_by",
+            "requested_by__user",
+        )
+        .filter(pk=request_id)
+        .first()
+    )
+    if not threshold_request:
+        return
+
+    device = threshold_request.device
+    requester = threshold_request.requested_by
+    requester_name = requester.full_name.strip() or requester.user.username
+    role_label = requester.get_role_display()
+
+    text = (
+        "📏 WAD device threshold change request\n"
+        f"Device: {device.name or device.device_id}\n"
+        f"Device ID: {device.device_id}\n"
+        f"Requested threshold: {threshold_request.requested_value} meters\n"
+        f"Requested by: {requester_name} (@{requester.user.username})\n"
+        f"Role: {role_label}\n"
+        "Approval is still required in the WAD app for requested threshold to take place."
+    )
+
+    main_ids = Account.objects.filter(
+        role=Account.Role.MAIN_USER,
+    ).values_list("id", flat=True)
+    for account_id, chat_id in TelegramAccount.objects.filter(
+        account_id__in=main_ids,
+    ).values_list("account_id", "chat_id"):
+        deliver_telegram_message_task.delay(
+            account_id,
+            device.pk,
+            chat_id,
+            text,
+        )
 
 @shared_task
 def deliver_device_command_task(command_id):

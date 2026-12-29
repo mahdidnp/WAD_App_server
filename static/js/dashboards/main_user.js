@@ -1157,37 +1157,99 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
+
     function renderCaretakerDeactivationRequests() {
-    const tbody = $("caretaker-deactivation-requests-table");
-    tbody.replaceChildren();
+        const tbody = $("caretaker-deactivation-requests-table");
+        tbody.replaceChildren();
 
-    const requests = state.caretakerDeactivationRequests;
+        const requests = state.caretakerDeactivationRequests;
 
-    if (!requests.length) {
-        setEmpty(
-            "caretaker-deactivation-requests-table",
-            3,
-            "No pending caretaker deactivation notifications."
-        );
-        return;
+        if (!requests.length) {
+            setEmpty(
+                "caretaker-deactivation-requests-table",
+                4,
+                "No pending caretaker deactivation requests."
+            );
+            return;
+        }
+
+        requests.forEach(item => {
+            const row = document.createElement("tr");
+
+            // Caretaker
+            row.appendChild(makeCell(item.username));
+
+            // Assigned End Users
+            row.appendChild(makeCell(
+                item.assigned_end_users?.join(", ") || "-"
+            ));
+
+            // Status
+            row.appendChild(makeCell(
+                "Waiting for Main User approval"
+            ));
+
+            // Decision buttons
+            const actionCell = document.createElement("td");
+
+            const approveButton = makeButton(
+                "Approve",
+                "primary-button",
+                () => reviewCaretakerDeactivation(item.account_id, true)
+            );
+
+            const rejectButton = makeButton(
+                "Reject",
+                "danger-button",
+                () => reviewCaretakerDeactivation(item.account_id, false)
+            );
+
+            actionCell.append(
+                approveButton,
+                document.createTextNode(" "),
+                rejectButton
+            );
+
+            row.appendChild(actionCell);
+            tbody.appendChild(row);
+        });
     }
 
-    requests.forEach(item => {
-        const row = document.createElement("tr");
+    async function reviewCaretakerDeactivation(caretakerId, approve) {
 
-        row.appendChild(makeCell(item.username));
+        const action = approve ? "approve" : "reject";
 
-        row.appendChild(makeCell(
-            item.assigned_end_users?.join(", ") || "-"
-        ));
+        const confirmation = approve
+            ? "Approve this caretaker's deactivation? Their shift will become inactive."
+            : "Reject this caretaker's deactivation request? Their shift will remain active.";
 
-        row.appendChild(makeCell(
-            item.message || "Caretaker deactivation is pending."
-        ));
+        if (!confirm(confirmation)) {
+            return;
+        }
 
-        tbody.appendChild(row);
-    });
-}
+        try {
+            const result = await API.post(
+                `/admin/caretaker-deactivations/${caretakerId}/review/`,
+                {
+                    approve: approve
+                }
+            );
+
+            showNotification(
+                approve
+                    ? "Caretaker deactivation approved."
+                    : "Caretaker deactivation rejected."
+            );
+
+            await Promise.all([
+                loadTelegramRequests(),
+                loadUsers()
+            ]);
+
+        } catch (error) {
+            showNotification(error.message, "error");
+        }
+    }
 
     function renderThresholdRequests() {
         const tbody = $("threshold-requests-table");

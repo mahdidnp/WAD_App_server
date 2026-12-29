@@ -854,11 +854,23 @@ class CommandCreateView(APIView):
                             "Your pending threshold request has been updated. "
                             "The Main User will see the latest value."
                         )
+                        from messaging.tasks import notify_main_user_threshold_request_task
+                        transaction.on_commit(
+                            lambda request_pk=threshold_request.pk: (
+                                notify_main_user_threshold_request_task.delay(request_pk)
+                            )
+                        )
                     else:
                         threshold_request = ThresholdChangeRequest.objects.create(
                             device=locked_device,
                             requested_by=account,
                             requested_value=value,
+                        )
+                        from messaging.tasks import notify_main_user_threshold_request_task
+                        transaction.on_commit(
+                            lambda request_pk=threshold_request.pk: (
+                                notify_main_user_threshold_request_task.delay(request_pk)
+                            )
                         )
                         detail = (
                             "Threshold change request sent to the Main User "
