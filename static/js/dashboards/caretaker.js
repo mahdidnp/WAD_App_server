@@ -9,6 +9,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const $ = id => document.getElementById(id);
 
+    // The same script is used by several separate pages; controls are page-specific.
+    function bind(id, eventName, handler) {
+        const element = $(id);
+        if (element) element.addEventListener(eventName, handler);
+    }
+
     const titles = {
         overview: "Overview",
         telegram: "Telegram Management",
@@ -243,10 +249,22 @@ document.addEventListener("DOMContentLoaded", () => {
 
             state.user = user;
 
-            $("welcome-message").textContent =
-                `Welcome, ${user.username}`;
+            const welcomeName = $("welcome-name");
+            if (welcomeName) welcomeName.textContent = user.username;
+            const welcomeMsg = $("welcome-message");
+            if (welcomeMsg) welcomeMsg.textContent = `Welcome, ${user.username}`;
 
-            await loadDashboard();
+            const page = document.querySelector('.dashboard').dataset.page || "overview";
+            if (page === "overview") {
+                await loadDashboard();
+            } else if (page === "devices") {
+                await loadDashboard();
+                renderDevices();
+            } else if (page === "recorded-voices") {
+                await loadRecordedVoices();
+            } else if (page === "telegram") {
+                await loadTelegramData();
+            }
 
         } catch (error) {
             console.error(error);
@@ -254,105 +272,58 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    $("logout-button").addEventListener("click", () => {
+    bind("logout-button", "click", () => {
         API.clearToken();
         window.location.href = APP_URLS.login;
     });
 
-    // --------------------------------------------------
-    // NAVIGATION
-    // --------------------------------------------------
+    bind("caretaker-shift-toggle", "click", toggleCaretakerShift);
 
-    function showSection(name) {
-
-        document.querySelectorAll(".content-section")
-            .forEach(section => section.classList.remove("active"));
-
-        document.querySelectorAll(".menu-item")
-            .forEach(button => button.classList.remove("active"));
-
-        const section = $(`${name}-section`);
-
-        if (!section) return;
-
-        section.classList.add("active");
-
-        const button = document.querySelector(
-            `.menu-item[data-section="${name}"]`
-        );
-
-        if (button) button.classList.add("active");
-
-        $("page-title").textContent = titles[name];
-
-        if (name === "overview") {
-            renderOverview();
-        }
-
-        if (name === "devices") {
-            renderDevices();
-        }
-
-        if (name === "telegram") {
-            loadTelegramData();
-        }
-
-        if (name === "recorded-voices") {
-            loadRecordedVoices();
-        }
-    }
-
-    document.querySelectorAll(".menu-item")
-        .forEach(button => {
-            button.addEventListener("click", () => {
-                showSection(button.dataset.section);
-            });
-        });
+    // navigation handled by links
 
     // --------------------------------------------------
     // DASHBOARD DATA
     // --------------------------------------------------
 
     async function loadDashboard() {
+        const page = document.querySelector(".dashboard")?.dataset.page || "overview";
 
-        setLoading("overview-users", "Loading devices...");
-        setLoading("devices-container", "Loading devices...");
+        // Each page has its own content container. Do not touch elements belonging
+        // to another page.
+        if (page === "overview" && $("overview-users")) {
+            setLoading("overview-users", "Loading assigned users...");
+        }
+        if (page === "devices" && $("devices-container")) {
+            setLoading("devices-container", "Loading devices...");
+        }
 
         try {
-            state.dashboard = await API.get(
-                "/caretaker/dashboard/"
-            );
+            state.dashboard = await API.get("/caretaker/dashboard/");
 
             await Promise.all(
                 getAllDevices().map(loadDeviceCommandState)
             );
 
-            renderOverview();
-            renderDevices();
+            if (page === "overview") {
+                renderOverview();
+            } else if (page === "devices") {
+                renderDevices();
+            }
 
         } catch (error) {
             console.error(error);
             showNotification(error.message, "error");
 
-            setLoading("overview-users", error.message);
-            setLoading("devices-container", error.message);
+            if (page === "overview" && $("overview-users")) {
+                setLoading("overview-users", error.message);
+            }
+            if (page === "devices" && $("devices-container")) {
+                setLoading("devices-container", error.message);
+            }
         }
     }
 
-    $("refresh-dashboard").addEventListener(
-        "click",
-        loadDashboard
-    );
-
-    $("caretaker-shift-toggle").addEventListener(
-        "click",
-        toggleCaretakerShift
-    );
-
-    $("refresh-devices").addEventListener(
-        "click",
-        loadDashboard
-    );
+    // refresh removed
 
     // --------------------------------------------------
     // OVERVIEW
@@ -1070,15 +1041,8 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    $("link-telegram").addEventListener(
-        "click",
-        createTelegramLink
-    );
+    // refresh removed
 
-    $("refresh-telegram").addEventListener(
-        "click",
-        loadTelegramData
-    );
 
 
     // --------------------------------------------------
@@ -1201,7 +1165,8 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    $("refresh-recorded-voices").addEventListener("click", loadRecordedVoices);
+    // refresh removed
+
 
 
     // --------------------------------------------------

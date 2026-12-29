@@ -1,0 +1,46 @@
+{% extends "dashboards/base.html" %}
+{% load static %}
+{% block dashboard_role %}main-user{% endblock %}
+{% block dashboard_label %}Main User{% endblock %}
+{% block page_name %}requests-notifications{% endblock %}
+{% block page_title %}Requests &amp; Notifications — WAD{% endblock %}
+{% block page_heading %}Requests &amp; Notifications{% endblock %}
+{% block menu_items %}
+<a class="menu-item{% if page_name == 'devices' %} active{% endif %}" href="{% url 'main-user-devices' %}">Devices</a>
+<a class="menu-item{% if page_name == 'device-requests' %} active{% endif %}" href="{% url 'main-user-device-requests' %}">Device Requests</a>
+<a class="menu-item{% if page_name == 'login-failures' %} active{% endif %}" href="{% url 'main-user-login-failures' %}">Login Failures</a>
+<a class="menu-item{% if page_name == 'users' %} active{% endif %}" href="{% url 'main-user-users' %}">Users</a>
+<a class="menu-item{% if page_name == 'device-assignment' %} active{% endif %}" href="{% url 'main-user-device-assignment' %}">Device Assignment</a>
+<a class="menu-item{% if page_name == 'caretaker-assignment' %} active{% endif %}" href="{% url 'main-user-caretaker-assignment' %}">Caretaker Assignment</a>
+<a class="menu-item{% if page_name == 'telegram' %} active{% endif %}" href="{% url 'main-user-telegram' %}">Telegram</a>
+<a class="menu-item{% if page_name == 'recorded-voices' %} active{% endif %}" href="{% url 'main-user-recorded-voices' %}">Recorded Voices</a>
+<a class="menu-item{% if page_name == 'requests-notifications' %} active{% endif %}" href="{% url 'main-user-requests-notifications' %}">Requests &amp; Notifications</a>
+{% endblock %}
+{% block content_inner %}
+<section class="content-section active">
+    <div class="section-header"><h2>Requests &amp; Notifications</h2></div>
+    <div class="table-container">
+        <table>
+            <thead><tr><th>User</th><th>Account</th><th>Action</th><th>Created</th><th>Decision</th></tr></thead>
+            <tbody id="telegram-requests-table"></tbody>
+        </table>
+    </div>
+    <div class="section-header" style="margin-top: 30px;"><h2>Device Threshold Change Requests</h2></div>
+    <div class="table-container">
+        <table>
+            <thead><tr><th>Requested By</th><th>Role</th><th>Device</th><th>Requested Threshold</th><th>Created</th><th>Decision</th></tr></thead>
+            <tbody id="threshold-requests-table"></tbody>
+        </table>
+    </div>
+    <div class="section-header" style="margin-top: 30px;"><h2>Caretaker Deactivation Requests</h2></div>
+    <div class="table-container">
+        <table>
+            <thead><tr><th>Caretaker</th><th>Assigned End Users</th><th>Status</th><th>Decision</th></tr></thead>
+            <tbody id="caretaker-deactivation-requests-table"></tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}
+{% block extra_js %}
+<script src="{% static 'js/dashboards/main_user.js' %}"></script>
+{% endblock %}

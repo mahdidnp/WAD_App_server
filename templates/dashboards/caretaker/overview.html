@@ -1,0 +1,38 @@
+{% extends "dashboards/base.html" %}
+{% load static %}
+{% block dashboard_role %}caretaker{% endblock %}
+{% block dashboard_label %}Caretaker Portal{% endblock %}
+{% block page_name %}overview{% endblock %}
+{% block page_title %}Overview — WAD{% endblock %}
+{% block page_heading %}Overview{% endblock %}
+{% block menu_items %}
+<a class="menu-item{% if page_name == 'overview' %} active{% endif %}" href="{% url 'caretaker-overview' %}">Overview</a>
+<a class="menu-item{% if page_name == 'devices' %} active{% endif %}" href="{% url 'caretaker-devices' %}">Devices</a>
+<a class="menu-item{% if page_name == 'recorded-voices' %} active{% endif %}" href="{% url 'caretaker-recorded-voices' %}">Recorded Voices</a>
+<a class="menu-item{% if page_name == 'telegram' %} active{% endif %}" href="{% url 'caretaker-telegram' %}">Telegram</a>
+{% endblock %}
+{% block content_inner %}
+<section class="content-section active">
+    <div class="section-header"><h2>Overview</h2></div>
+    <div class="stats-grid">
+        <div class="stat-card"><span>Assigned End Users</span><strong id="total-end-users">0</strong></div>
+        <div class="stat-card"><span>Total Devices</span><strong id="total-devices">0</strong></div>
+        <div class="stat-card"><span>Configured Devices</span><strong id="configured-devices">0</strong></div>
+    </div>
+    <div class="shift-card">
+        <div>
+            <h3>Availability Status</h3>
+            <p id="shift-description">Loading availability status...</p>
+        </div>
+        <div class="shift-controls">
+            <span id="shift-status" class="shift-status">Unknown</span>
+            <button type="button" id="caretaker-shift-toggle" class="primary-button" disabled>Loading...</button>
+        </div>
+    </div>
+    <h3>Assigned End Users</h3>
+    <div id="overview-users" class="user-grid"><p>Loading End Users...</p></div>
+</section>
+{% endblock %}
+{% block extra_js %}
+<script src="{% static 'js/dashboards/caretaker.js' %}"></script>
+{% endblock %}

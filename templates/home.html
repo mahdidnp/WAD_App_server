@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 
-{% block title %}Home — WAD Notifier{% endblock %}
+{% block title %}Home — WAD{% endblock %}
 
 {% block content %}
 <section class="hero">
-    <h1>Device notifications, straight to Telegram.</h1>
+    <h1>Device management, voice recordings, and alerts — all in one place.</h1>
     <p class="lead">
-        Connect your sensor to our MQTT broker, link it to your account,
-        and receive every reading as a Telegram message — no app to install.
+        Register IoT devices, assign them to end users and caretakers, review
+        voice recordings captured by devices, and route notifications to Telegram.
     </p>
     <div class="hero-actions">
         {% if user.is_authenticated %}
-            <a href="{% url 'users:login' %}" class="btn-primary">Open dashboard</a>
+            <a href="{% url 'users:main-user-devices' %}" class="btn-primary">Open dashboard</a>
         {% else %}
             <a href="{% url 'users:signup' %}" class="btn-primary">Get started</a>
             <a href="{% url 'users:login' %}" class="btn-secondary">Log in</a>
@@ -21,16 +21,20 @@
 
 <section class="features">
     <article class="feature">
-        <h2>1. Publish</h2>
-        <p>Your ESP device publishes readings to the MQTT broker over TLS.</p>
+        <h2>1. Register</h2>
+        <p>Approve new device registrations, identify devices, and manage provisioning.</p>
     </article>
     <article class="feature">
-        <h2>2. Link</h2>
-        <p>Claim the device in the Telegram bot using its 8-digit pairing code.</p>
+        <h2>2. Assign</h2>
+        <p>Assign configured devices to end users and caretakers for monitoring.</p>
     </article>
     <article class="feature">
-        <h2>3. Notify</h2>
-        <p>Each new reading is forwarded to your linked Telegram chat, instantly.</p>
+        <h2>3. Review</h2>
+        <p>Listen to recorded voice messages from devices and handle requests.</p>
+    </article>
+    <article class="feature">
+        <h2>4. Notify</h2>
+        <p>Link Telegram accounts to receive device alerts and threshold requests.</p>
     </article>
 </section>
 {% endblock %}

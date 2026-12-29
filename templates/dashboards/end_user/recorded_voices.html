@@ -1,0 +1,22 @@
+{% extends "dashboards/base.html" %}
+{% load static %}
+{% block dashboard_role %}end-user{% endblock %}
+{% block dashboard_label %}End User Portal{% endblock %}
+{% block page_name %}recorded-voices{% endblock %}
+{% block page_title %}Recorded Voices — WAD{% endblock %}
+{% block page_heading %}Recorded Voices{% endblock %}
+{% block menu_items %}
+<a class="menu-item{% if page_name == 'my-devices' %} active{% endif %}" href="{% url 'end-user-my-devices' %}">My Devices</a>
+<a class="menu-item{% if page_name == 'login-failures' %} active{% endif %}" href="{% url 'end-user-login-failures' %}">Login Failures</a>
+<a class="menu-item{% if page_name == 'recorded-voices' %} active{% endif %}" href="{% url 'end-user-recorded-voices' %}">Recorded Voices</a>
+<a class="menu-item{% if page_name == 'telegram' %} active{% endif %}" href="{% url 'end-user-telegram' %}">Telegram</a>
+{% endblock %}
+{% block content_inner %}
+<section class="content-section active">
+    <div class="section-header"><h2>Recorded Voices</h2></div>
+    <div id="recorded-voices-list" class="recorded-voices-device-groups"><p>Loading recordings...</p></div>
+</section>
+{% endblock %}
+{% block extra_js %}
+<script src="{% static 'js/dashboards/end_user.js' %}"></script>
+{% endblock %}

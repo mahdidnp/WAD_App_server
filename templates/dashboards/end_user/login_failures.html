@@ -1,0 +1,23 @@
+{% extends "dashboards/base.html" %}
+{% load static %}
+{% block dashboard_role %}end-user{% endblock %}
+{% block dashboard_label %}End User Portal{% endblock %}
+{% block page_name %}login-failures{% endblock %}
+{% block page_title %}Login Failures — WAD{% endblock %}
+{% block page_heading %}Device Login Failures{% endblock %}
+{% block menu_items %}
+<a class="menu-item{% if page_name == 'my-devices' %} active{% endif %}" href="{% url 'end-user-my-devices' %}">My Devices</a>
+<a class="menu-item{% if page_name == 'login-failures' %} active{% endif %}" href="{% url 'end-user-login-failures' %}">Login Failures</a>
+<a class="menu-item{% if page_name == 'recorded-voices' %} active{% endif %}" href="{% url 'end-user-recorded-voices' %}">Recorded Voices</a>
+<a class="menu-item{% if page_name == 'telegram' %} active{% endif %}" href="{% url 'end-user-telegram' %}">Telegram</a>
+{% endblock %}
+{% block content_inner %}
+<section class="content-section active">
+    <div class="section-header"><h2>Device Login Failures</h2></div>
+    <p class="section-description">If a device cannot log in, press its physical configuration button first. When it connects in configuration mode, request re-provisioning here. The Main User must approve before new credentials are sent.</p>
+    <div id="login-failures-container" class="device-grid"><p>Loading login failures...</p></div>
+</section>
+{% endblock %}
+{% block extra_js %}
+<script src="{% static 'js/dashboards/end_user.js' %}"></script>
+{% endblock %}

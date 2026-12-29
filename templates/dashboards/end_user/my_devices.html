@@ -1,0 +1,30 @@
+{% extends "dashboards/base.html" %}
+{% load static %}
+{% block dashboard_role %}end-user{% endblock %}
+{% block dashboard_label %}End User Portal{% endblock %}
+{% block page_name %}my-devices{% endblock %}
+{% block page_title %}My Devices — WAD{% endblock %}
+{% block page_heading %}My Devices{% endblock %}
+{% block menu_items %}
+<a class="menu-item{% if page_name == 'my-devices' %} active{% endif %}" href="{% url 'end-user-my-devices' %}">My Devices</a>
+<a class="menu-item{% if page_name == 'login-failures' %} active{% endif %}" href="{% url 'end-user-login-failures' %}">Login Failures</a>
+<a class="menu-item{% if page_name == 'recorded-voices' %} active{% endif %}" href="{% url 'end-user-recorded-voices' %}">Recorded Voices</a>
+<a class="menu-item{% if page_name == 'telegram' %} active{% endif %}" href="{% url 'end-user-telegram' %}">Telegram</a>
+{% endblock %}
+{% block content_inner %}
+<section class="content-section active">
+    <div class="section-header"><h2>My Devices</h2></div>
+    <div class="stats-grid">
+        <div class="stat-card"><span>Total Devices</span><strong id="total-devices">0</strong></div>
+        <div class="stat-card"><span>Configured</span><strong id="configured-devices">0</strong></div>
+        <div class="stat-card"><span>Unconfigured</span><strong id="unconfigured-devices">0</strong></div>
+    </div>
+    <div id="command-control-notice" class="command-control-notice hidden" role="status">
+        A caretaker is assigned to your account. Device commands are managed by your caretaker.
+    </div>
+    <div id="devices-container" class="device-grid"><p>Loading devices...</p></div>
+</section>
+{% endblock %}
+{% block extra_js %}
+<script src="{% static 'js/dashboards/end_user.js' %}"></script>
+{% endblock %}

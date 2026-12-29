@@ -1,0 +1,42 @@
+{% extends "dashboards/base.html" %}
+{% load static %}
+{% block dashboard_role %}main-user{% endblock %}
+{% block dashboard_label %}Main User{% endblock %}
+{% block page_name %}devices{% endblock %}
+{% block page_title %}Devices — WAD{% endblock %}
+{% block page_heading %}Devices{% endblock %}
+{% block menu_items %}
+<a class="menu-item{% if page_name == 'devices' %} active{% endif %}" href="{% url 'main-user-devices' %}">Devices</a>
+<a class="menu-item{% if page_name == 'device-requests' %} active{% endif %}" href="{% url 'main-user-device-requests' %}">Device Requests</a>
+<a class="menu-item{% if page_name == 'login-failures' %} active{% endif %}" href="{% url 'main-user-login-failures' %}">Login Failures</a>
+<a class="menu-item{% if page_name == 'users' %} active{% endif %}" href="{% url 'main-user-users' %}">Users</a>
+<a class="menu-item{% if page_name == 'device-assignment' %} active{% endif %}" href="{% url 'main-user-device-assignment' %}">Device Assignment</a>
+<a class="menu-item{% if page_name == 'caretaker-assignment' %} active{% endif %}" href="{% url 'main-user-caretaker-assignment' %}">Caretaker Assignment</a>
+<a class="menu-item{% if page_name == 'telegram' %} active{% endif %}" href="{% url 'main-user-telegram' %}">Telegram</a>
+<a class="menu-item{% if page_name == 'recorded-voices' %} active{% endif %}" href="{% url 'main-user-recorded-voices' %}">Recorded Voices</a>
+<a class="menu-item{% if page_name == 'requests-notifications' %} active{% endif %}" href="{% url 'main-user-requests-notifications' %}">Requests &amp; Notifications</a>
+{% endblock %}
+{% block content_inner %}
+<section class="content-section active">
+    <div class="section-header"><h2>Devices</h2></div>
+    <p class="section-description">Devices registered with the server.</p>
+    <div class="stats-grid">
+        <div class="stat-card"><span>Total devices</span><strong id="total-devices">0</strong></div>
+        <div class="stat-card"><span>Configured</span><strong id="configured-devices">0</strong></div>
+        <div class="stat-card"><span>Unconfigured</span><strong id="unconfigured-devices">0</strong></div>
+    </div>
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>Device ID</th><th>Name</th><th>Status</th><th>Assigned End User</th><th>Last seen</th><th>Distance threshold</th>
+                </tr>
+            </thead>
+            <tbody id="devices-table"></tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}
+{% block extra_js %}
+<script src="{% static 'js/dashboards/main_user.js' %}"></script>
+{% endblock %}

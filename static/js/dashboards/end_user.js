@@ -14,6 +14,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const $ = id => document.getElementById(id);
 
+    // Page-specific controls are absent from other dashboard pages.
+    function bind(id, eventName, handler) {
+        const element = $(id);
+        if (element) element.addEventListener(eventName, handler);
+    }
+
     // --------------------------------------------------
     // HELPERS
     // --------------------------------------------------
@@ -53,59 +59,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return date.toLocaleString();
     }
 
-    // --------------------------------------------------
-    // NAVIGATION
-    // --------------------------------------------------
-
-    function showSection(sectionName) {
-        const section = $(`${sectionName}-section`);
-
-        if (!section) {
-            console.error(`Section not found: ${sectionName}`);
-            return;
-        }
-
-        document.querySelectorAll(".content-section").forEach(item => {
-            item.classList.toggle("active", item === section);
-        });
-
-        document.querySelectorAll(".menu-item").forEach(item => {
-            item.classList.toggle(
-                "active",
-                item.dataset.section === sectionName
-            );
-        });
-
-        const titles = {
-            "my-devices": "My Devices",
-            "login-failures": "Device Login Failures",
-            "telegram": "Telegram Management",
-            "recorded-voices": "Recorded Voices",
-        };
-
-        $("page-title").textContent =
-            titles[sectionName] || "Dashboard";
-
-        if (sectionName === "my-devices") {
-            loadDevices();
-        }
-
-        if (sectionName === "login-failures") loadLoginFailures();
-
-        if (sectionName === "telegram") {
-            loadTelegramData();
-        }
-
-        if (sectionName === "recorded-voices") {
-            loadRecordedVoices();
-        }
-    }
-
-    document.querySelectorAll(".menu-item").forEach(button => {
-        button.addEventListener("click", () => {
-            showSection(button.dataset.section);
-        });
-    });
+    // navigation handled by links
 
     // --------------------------------------------------
     // AUTHENTICATION
@@ -123,10 +77,21 @@ document.addEventListener("DOMContentLoaded", () => {
 
             state.user = user;
 
-            $("welcome-message").textContent =
-                `Welcome, ${user.username}`;
+            const welcomeName = $("welcome-name");
+            if (welcomeName) welcomeName.textContent = user.username;
+            const welcomeMsg = $("welcome-message");
+            if (welcomeMsg) welcomeMsg.textContent = `Welcome, ${user.username}`;
 
-            await loadDevices();
+            const page = document.querySelector('.dashboard').dataset.page || "my-devices";
+            if (page === "my-devices") {
+                await loadDevices();
+            } else if (page === "login-failures") {
+                await loadLoginFailures();
+            } else if (page === "recorded-voices") {
+                await loadRecordedVoices();
+            } else if (page === "telegram") {
+                await loadTelegramData();
+            }
 
         } catch (error) {
             console.error("Dashboard initialization failed:", error);
@@ -134,7 +99,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    $("logout-button").addEventListener("click", () => {
+    bind("logout-button", "click", () => {
         API.clearToken();
         window.location.href = APP_URLS.login;
     });
@@ -228,7 +193,7 @@ document.addEventListener("DOMContentLoaded", () => {
         } catch (error) { showNotification(error.message, "error"); await loadLoginFailures(); }
     }
 
-    $("refresh-login-failures").addEventListener("click", loadLoginFailures);
+    // refresh removed
 
     function renderDevices() {
         const devices = state.devices;
@@ -537,7 +502,8 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    $("refresh-devices").addEventListener("click", loadDevices);
+    // refresh removed
+
 
     // --------------------------------------------------
     // TELEGRAM MANAGEMENT
@@ -880,15 +846,14 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    $("link-telegram").addEventListener(
+    bind(
+        "link-telegram",
         "click",
         createTelegramLink
     );
 
-    $("refresh-telegram").addEventListener(
-        "click",
-        loadTelegramData
-    );
+    // refresh removed
+
 
 
     // --------------------------------------------------
@@ -1011,7 +976,8 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    $("refresh-recorded-voices").addEventListener("click", loadRecordedVoices);
+    // refresh removed
+
 
 
     // --------------------------------------------------

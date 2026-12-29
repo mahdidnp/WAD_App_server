@@ -1,0 +1,22 @@
+{% extends "dashboards/base.html" %}
+{% load static %}
+{% block dashboard_role %}caretaker{% endblock %}
+{% block dashboard_label %}Caretaker Portal{% endblock %}
+{% block page_name %}recorded-voices{% endblock %}
+{% block page_title %}Recorded Voices — WAD{% endblock %}
+{% block page_heading %}Recorded Voices{% endblock %}
+{% block menu_items %}
+<a class="menu-item{% if page_name == 'overview' %} active{% endif %}" href="{% url 'caretaker-overview' %}">Overview</a>
+<a class="menu-item{% if page_name == 'devices' %} active{% endif %}" href="{% url 'caretaker-devices' %}">Devices</a>
+<a class="menu-item{% if page_name == 'recorded-voices' %} active{% endif %}" href="{% url 'caretaker-recorded-voices' %}">Recorded Voices</a>
+<a class="menu-item{% if page_name == 'telegram' %} active{% endif %}" href="{% url 'caretaker-telegram' %}">Telegram</a>
+{% endblock %}
+{% block content_inner %}
+<section class="content-section active">
+    <div class="section-header"><h2>Recorded Voices</h2></div>
+    <div id="recorded-voices-list" class="recorded-voices-device-groups"><p>Loading recordings...</p></div>
+</section>
+{% endblock %}
+{% block extra_js %}
+<script src="{% static 'js/dashboards/caretaker.js' %}"></script>
+{% endblock %}

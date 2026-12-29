@@ -1,0 +1,32 @@
+{% extends "dashboards/base.html" %}
+{% load static %}
+{% block dashboard_role %}main-user{% endblock %}
+{% block dashboard_label %}Main User{% endblock %}
+{% block page_name %}telegram{% endblock %}
+{% block page_title %}Telegram — WAD{% endblock %}
+{% block page_heading %}Telegram{% endblock %}
+{% block menu_items %}
+<a class="menu-item{% if page_name == 'devices' %} active{% endif %}" href="{% url 'main-user-devices' %}">Devices</a>
+<a class="menu-item{% if page_name == 'device-requests' %} active{% endif %}" href="{% url 'main-user-device-requests' %}">Device Requests</a>
+<a class="menu-item{% if page_name == 'login-failures' %} active{% endif %}" href="{% url 'main-user-login-failures' %}">Login Failures</a>
+<a class="menu-item{% if page_name == 'users' %} active{% endif %}" href="{% url 'main-user-users' %}">Users</a>
+<a class="menu-item{% if page_name == 'device-assignment' %} active{% endif %}" href="{% url 'main-user-device-assignment' %}">Device Assignment</a>
+<a class="menu-item{% if page_name == 'caretaker-assignment' %} active{% endif %}" href="{% url 'main-user-caretaker-assignment' %}">Caretaker Assignment</a>
+<a class="menu-item{% if page_name == 'telegram' %} active{% endif %}" href="{% url 'main-user-telegram' %}">Telegram</a>
+<a class="menu-item{% if page_name == 'recorded-voices' %} active{% endif %}" href="{% url 'main-user-recorded-voices' %}">Recorded Voices</a>
+<a class="menu-item{% if page_name == 'requests-notifications' %} active{% endif %}" href="{% url 'main-user-requests-notifications' %}">Requests &amp; Notifications</a>
+{% endblock %}
+{% block content_inner %}
+<section class="content-section active">
+    <div class="section-header">
+        <h2>Telegram</h2>
+        <button type="button" id="link-telegram" class="primary-button">Add Telegram account</button>
+    </div>
+    <p class="telegram-description">Link Telegram accounts to receive device notifications.</p>
+    <div id="telegram-accounts"></div>
+    <div id="telegram-link-result"></div>
+</section>
+{% endblock %}
+{% block extra_js %}
+<script src="{% static 'js/dashboards/main_user.js' %}"></script>
+{% endblock %}

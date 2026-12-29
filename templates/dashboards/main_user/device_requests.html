@@ -1,0 +1,41 @@
+{% extends "dashboards/base.html" %}
+{% load static %}
+{% block dashboard_role %}main-user{% endblock %}
+{% block dashboard_label %}Main User{% endblock %}
+{% block page_name %}device-requests{% endblock %}
+{% block page_title %}Device Requests — WAD{% endblock %}
+{% block page_heading %}Device Requests{% endblock %}
+{% block menu_items %}
+<a class="menu-item{% if page_name == 'devices' %} active{% endif %}" href="{% url 'main-user-devices' %}">Devices</a>
+<a class="menu-item{% if page_name == 'device-requests' %} active{% endif %}" href="{% url 'main-user-device-requests' %}">Device Requests</a>
+<a class="menu-item{% if page_name == 'login-failures' %} active{% endif %}" href="{% url 'main-user-login-failures' %}">Login Failures</a>
+<a class="menu-item{% if page_name == 'users' %} active{% endif %}" href="{% url 'main-user-users' %}">Users</a>
+<a class="menu-item{% if page_name == 'device-assignment' %} active{% endif %}" href="{% url 'main-user-device-assignment' %}">Device Assignment</a>
+<a class="menu-item{% if page_name == 'caretaker-assignment' %} active{% endif %}" href="{% url 'main-user-caretaker-assignment' %}">Caretaker Assignment</a>
+<a class="menu-item{% if page_name == 'telegram' %} active{% endif %}" href="{% url 'main-user-telegram' %}">Telegram</a>
+<a class="menu-item{% if page_name == 'recorded-voices' %} active{% endif %}" href="{% url 'main-user-recorded-voices' %}">Recorded Voices</a>
+<a class="menu-item{% if page_name == 'requests-notifications' %} active{% endif %}" href="{% url 'main-user-requests-notifications' %}">Requests &amp; Notifications</a>
+{% endblock %}
+{% block content_inner %}
+<section class="content-section active">
+    <div class="section-header"><h2>Device Requests</h2></div>
+    <p class="section-description">New device registrations awaiting Main User approval. Use Identify to make a device buzz, then Approve (giving it a name) or Reject.</p>
+    <div class="table-container">
+        <table>
+            <thead><tr><th>Device ID</th><th>MAC address</th><th>Name</th><th>Firmware</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody id="device-requests-table"></tbody>
+        </table>
+    </div>
+    <h3 style="margin-top:28px;">Re-provisioning Requests</h3>
+    <p class="section-description">Requests submitted by assigned End Users after the device enters physical configuration mode.</p>
+    <div class="table-container">
+        <table>
+            <thead><tr><th>Device</th><th>End User</th><th>Requested</th><th>Session</th><th>Action</th></tr></thead>
+            <tbody id="reprovision-requests-table"></tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}
+{% block extra_js %}
+<script src="{% static 'js/dashboards/main_user.js' %}"></script>
+{% endblock %}
