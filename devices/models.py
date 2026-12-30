@@ -496,7 +496,34 @@ class DeviceCommand(models.Model):
 class DeviceTelemetry(models.Model):
     device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name="telemetry_records")
     payload = models.JSONField()
+    longitude = models.FloatField(null=True, blank=True)
+    latitude = models.FloatField(null=True, blank=True)
+    gps_fix = models.BooleanField(null=True, blank=True)
+    battery = models.FloatField(null=True, blank=True)
+    distance = models.FloatField(null=True, blank=True)
+    rssi = models.IntegerField(null=True, blank=True)
     received_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    @classmethod
+    def from_payload(cls, device, payload):
+        gps = payload.get("gps") or {}
+        sensors = payload.get("sensors") or {}
+        if not isinstance(gps, dict):
+            gps = {}
+        if not isinstance(sensors, dict):
+            sensors = {}
+        def first(*values):
+            return next((value for value in values if value is not None), None)
+        return cls.objects.create(
+            device=device,
+            payload=payload,
+            longitude=first(gps.get("lon"), gps.get("longitude"), payload.get("lon"), payload.get("longitude")),
+            latitude=first(gps.get("lat"), gps.get("latitude"), payload.get("lat"), payload.get("latitude")),
+            gps_fix=first(gps.get("fix"), payload.get("fix")),
+            battery=first(payload.get("battery"), payload.get("battery_percent"), sensors.get("battery"), sensors.get("battery_percent")),
+            distance=first(payload.get("distance"), payload.get("distance_m"), sensors.get("distance"), sensors.get("distance_cm")),
+            rssi=payload.get("rssi"),
+        )
 
     class Meta:
         ordering = ["-received_at"]

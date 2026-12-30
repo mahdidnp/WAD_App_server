@@ -1044,7 +1044,12 @@ class DeviceTelemetryHistoryView(APIView):
         if account.role == Account.Role.END_USER and device.owner_id != account.pk: raise PermissionDenied("Device access denied.")
         if account.role == Account.Role.CARETAKER and not CaretakerAssignment.objects.filter(caretaker=account, end_user=device.owner).exists(): raise PermissionDenied("Device access denied.")
         rows = DeviceTelemetry.objects.filter(device=device).order_by("-received_at")[:100]
-        return Response([{"payload": row.payload, "received_at": row.received_at} for row in rows])
+        return Response([{
+            "payload": row.payload, "received_at": row.received_at,
+            "longitude": row.longitude, "latitude": row.latitude,
+            "fix": row.gps_fix, "battery": row.battery,
+            "distance": row.distance, "rssi": row.rssi,
+        } for row in rows])
 
 class DeviceTelemetryView(APIView):
     authentication_classes = [DeviceCredentialAuthentication]
@@ -1054,7 +1059,7 @@ class DeviceTelemetryView(APIView):
         payload = request.data
         if not isinstance(payload, dict): raise ValidationError("Telemetry must be a JSON object.")
         with transaction.atomic():
-            DeviceTelemetry.objects.create(device=device, payload=payload)
+            DeviceTelemetry.from_payload(device, payload)
             device.last_seen_at = timezone.now()
             event = payload.get("event") if isinstance(payload, dict) else None
             update_fields = ["last_seen_at", "updated_at"]

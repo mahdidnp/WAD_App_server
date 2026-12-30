@@ -163,13 +163,13 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function loadDevices() {
-        setLoading("devices-table", 7);
+        setLoading("devices-table", 3);
         try {
             const devices = await API.get("/devices/");
             state.devices = devices;
             renderDevices();
         } catch (error) {
-            showErrorInTable("devices-table", 6, error.message);
+            showErrorInTable("devices-table", 3, error.message);
             showNotification(error.message, "error");
         }
     }
@@ -182,23 +182,19 @@ document.addEventListener("DOMContentLoaded", () => {
         $("configured-devices").textContent = devices.filter(device => device.configured).length;
         $("unconfigured-devices").textContent = devices.filter(device => !device.configured).length;
         if (!devices.length) {
-            setEmpty("devices-table", 7, "No devices found.");
+            setEmpty("devices-table", 3, "No devices found.");
             return;
         }
         devices.forEach(device => {
             const row = document.createElement("tr");
-            row.appendChild(makeCell(device.device_id));
-            row.appendChild(makeCell(device.name));
-            const statusCell = document.createElement("td");
-            statusCell.textContent = device.configured ? "Configured" : "Unconfigured";
-            statusCell.className = device.configured ? "status-configured" : "status-unconfigured";
-            row.appendChild(statusCell);
+            row.dataset.deviceId = device.device_id;
+            row.classList.add("device-detail-trigger");
+            row.tabIndex = 0;
+            row.appendChild(makeCell(device.name || device.device_id));
+            row.appendChild(makeCell(device.distance_threshold == null ? "-" : `${device.distance_threshold} m`));
             const eventCell = document.createElement("td");
             eventCell.innerHTML = eventBadgeHtml(device.last_event);
             row.appendChild(eventCell);
-            row.appendChild(makeCell(device.owner_username || "Not assigned"));
-            row.appendChild(makeCell(formatDate(device.last_seen_at)));
-            row.appendChild(makeCell(device.distance_threshold ?? "-"));
             tbody.appendChild(row);
         });
     }

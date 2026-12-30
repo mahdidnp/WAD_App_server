@@ -531,51 +531,14 @@ document.addEventListener("DOMContentLoaded", () => {
                 "",
                 "device-card"
             );
+            card.dataset.deviceId = device.device_id;
+            card.classList.add("device-detail-trigger");
+            card.tabIndex = 0;
 
             card.append(
-                makeElement(
-                    "h3",
-                    device.name || device.device_id
-                ),
-
-                makeElement(
-                    "p",
-                    `Device ID: ${device.device_id}`
-                ),
-
-                makeElement(
-                    "p",
-                    `End User: ${user.full_name || user.username}`
-                ),
-
-                makeElement(
-                    "p",
-                    `Username: ${user.username}`
-                ),
-
-                makeElement(
-                    "p",
-                    `Configuration: ${
-                        device.configured ? "Configured" : "Unconfigured"
-                    }`,
-                    device.configured
-                        ? "status-configured"
-                        : "status-unconfigured"
-                ),
-
-                makeElement(
-                    "p",
-                    `Last seen: ${formatDate(device.last_seen_at)}`
-                ),
-
-                makeElement(
-                    "p",
-                    `Distance threshold: ${device.distance_threshold ?? "-"}`
-                ),
-                makeElement(
-                    "p",
-                    `Last event: ${device.last_event || "-"}`
-                )
+                makeElement("h3", device.name || device.device_id),
+                makeElement("p", `Distance threshold: ${device.distance_threshold ?? "—"}`),
+                makeElement("p", `Last event: ${device.last_event || "—"}`)
             );
 
             const controls = makeElement(

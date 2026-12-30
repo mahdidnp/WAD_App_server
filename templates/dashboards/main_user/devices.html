@@ -29,7 +29,7 @@
         <table>
             <thead>
                 <tr>
-                    <th>Device ID</th><th>Name</th><th>Status</th><th>Last Event</th><th>Assigned End User</th><th>Last seen</th><th>Distance threshold</th>
+                    <th>Name</th><th>Distance threshold</th><th>Last event</th>
                 </tr>
             </thead>
             <tbody id="devices-table"></tbody>
@@ -39,4 +39,5 @@
 {% endblock %}
 {% block extra_js %}
 <script src="{% static 'js/dashboards/main_user.js' %}"></script>
+<script src="{% static 'js/dashboards/device_details.js' %}"></script>
 {% endblock %}

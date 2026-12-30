@@ -418,7 +418,7 @@ class DeviceCommunicationConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def store_telemetry(self, payload):
-        DeviceTelemetry.objects.create(device=self.device, payload=payload)
+        DeviceTelemetry.from_payload(self.device, payload)
         self.device.last_seen_at = timezone.now()
         event = payload.get("event") if isinstance(payload, dict) else None
         update_fields = ["last_seen_at", "updated_at"]
