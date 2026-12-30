@@ -165,17 +165,23 @@ async def run_simulator(args):
         while True:
             sequence += 1
 
+            import random as _r
+            events = ["MOVEMENT_DETECTED", "DISTANCE_BREACHED", "BREACH_CLEARED"]
+            event = _r.choice(events)
+
             telemetry = {
                 "type": "telemetry",
                 "payload": {
-                    "event": "simulator_heartbeat",
-                    "simulated": True,
-                    "sequence": sequence,
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "sensors": {
-                        "distance_cm": random.randint(20, 150),
-                        "battery_percent": random.randint(85, 100),
+                    "event": event,
+                    "battery": _r.randint(70, 100),
+                    "gps": {
+                        "fix": True,
+                        "lat": round(35.6892 + _r.uniform(-0.01, 0.01), 6),
+                        "lon": round(51.3890 + _r.uniform(-0.01, 0.01), 6),
                     },
+                    "rssi": _r.randint(-80, -50),
+                    "distance": _r.randint(50, 200),
+                    "alarm": event == "DISTANCE_BREACHED",
                 },
             }
 

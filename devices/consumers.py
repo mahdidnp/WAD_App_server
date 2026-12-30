@@ -420,6 +420,12 @@ class DeviceCommunicationConsumer(AsyncJsonWebsocketConsumer):
     def store_telemetry(self, payload):
         DeviceTelemetry.objects.create(device=self.device, payload=payload)
         self.device.last_seen_at = timezone.now()
-        self.device.save(update_fields=["last_seen_at", "updated_at"])
+        event = payload.get("event") if isinstance(payload, dict) else None
+        update_fields = ["last_seen_at", "updated_at"]
+        if event:
+            self.device.last_event = event
+            self.device.last_event_at = timezone.now()
+            update_fields += ["last_event", "last_event_at"]
+        self.device.save(update_fields=update_fields)
         from messaging.tasks import dispatch_device_notification_task
         dispatch_device_notification_task.delay(self.device.pk, payload)

@@ -150,8 +150,20 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    function eventBadgeHtml(event) {
+        if (!event) return "-";
+        const map = {
+            "MOVEMENT_DETECTED": ["Movement", "event-movement"],
+            "DISTANCE_BREACHED": ["Distance breached", "event-breached"],
+            "BREACH_CLEARED": ["Back to zone", "event-cleared"],
+        };
+        const entry = map[event];
+        if (!entry) return event;
+        return `<span class="event-badge ${entry[1]}">${entry[0]}</span>`;
+    }
+
     async function loadDevices() {
-        setLoading("devices-table", 6);
+        setLoading("devices-table", 7);
         try {
             const devices = await API.get("/devices/");
             state.devices = devices;
@@ -170,7 +182,7 @@ document.addEventListener("DOMContentLoaded", () => {
         $("configured-devices").textContent = devices.filter(device => device.configured).length;
         $("unconfigured-devices").textContent = devices.filter(device => !device.configured).length;
         if (!devices.length) {
-            setEmpty("devices-table", 6, "No devices found.");
+            setEmpty("devices-table", 7, "No devices found.");
             return;
         }
         devices.forEach(device => {
@@ -181,6 +193,9 @@ document.addEventListener("DOMContentLoaded", () => {
             statusCell.textContent = device.configured ? "Configured" : "Unconfigured";
             statusCell.className = device.configured ? "status-configured" : "status-unconfigured";
             row.appendChild(statusCell);
+            const eventCell = document.createElement("td");
+            eventCell.innerHTML = eventBadgeHtml(device.last_event);
+            row.appendChild(eventCell);
             row.appendChild(makeCell(device.owner_username || "Not assigned"));
             row.appendChild(makeCell(formatDate(device.last_seen_at)));
             row.appendChild(makeCell(device.distance_threshold ?? "-"));

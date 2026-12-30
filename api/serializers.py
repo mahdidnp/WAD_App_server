@@ -22,6 +22,8 @@ class DeviceSerializer(serializers.ModelSerializer):
             "owner_username",
             "configured",
             "last_seen_at",
+            "last_event",
+            "last_event_at",
             "distance_threshold",
             "mac_address",
             "reported_name",

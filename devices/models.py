@@ -199,6 +199,18 @@ class Device(models.Model):
         blank=True,
     )
 
+    # Last telemetry event reported by the device.
+    last_event = models.CharField(
+        max_length=32,
+        blank=True,
+        default="",
+    )
+
+    last_event_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

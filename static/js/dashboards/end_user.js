@@ -247,6 +247,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 makeElement(
                     "p",
                     `Distance threshold: ${device.distance_threshold ?? "-"}`
+                ),
+                makeElement(
+                    "p",
+                    `Last event: ${device.last_event || "-"}`
                 )
             );
 

@@ -1056,7 +1056,13 @@ class DeviceTelemetryView(APIView):
         with transaction.atomic():
             DeviceTelemetry.objects.create(device=device, payload=payload)
             device.last_seen_at = timezone.now()
-            device.save(update_fields=["last_seen_at", "updated_at"])
+            event = payload.get("event") if isinstance(payload, dict) else None
+            update_fields = ["last_seen_at", "updated_at"]
+            if event:
+                device.last_event = event
+                device.last_event_at = timezone.now()
+                update_fields += ["last_event", "last_event_at"]
+            device.save(update_fields=update_fields)
             # Resolve recipients at delivery time so shift changes are respected.
             from messaging.tasks import dispatch_device_notification_task
             transaction.on_commit(lambda: dispatch_device_notification_task.delay(device.pk, payload))
