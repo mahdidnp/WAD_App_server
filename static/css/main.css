@@ -329,3 +329,11 @@ main { flex: 1; padding: 40px 0; }
 .device-detail-item strong { overflow-wrap: anywhere; }
 .device-detail-panel section > div:not(.device-detail-grid) p { padding: 8px 0; margin: 0; border-bottom: 1px solid #edf0f4; font-size: .9rem; }
 @media (max-width: 600px) { .device-detail-overlay { padding: 8px; } .device-detail-panel { padding: 20px 14px; } }
+
+
+/* Live device location map */
+.device-live-map { width: 100%; height: 320px; min-height: 240px; border: 1px solid #dce2ea; border-radius: 10px; overflow: hidden; background: #eef2f6; z-index: 0; }
+.device-location-status { margin: 8px 0 0; color: #667085; font-size: .85rem; }
+.device-location-status[data-state="live"] { color: #16803c; }
+.device-location-status[data-state="stale"] { color: #a16207; }
+.device-location-status[data-state="error"] { color: #b42318; }

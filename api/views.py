@@ -997,6 +997,15 @@ class PanicNotificationView(APIView):
             DeviceTelemetry.objects.create(device=device, payload=payload)
             from messaging.tasks import dispatch_device_notification_task
             transaction.on_commit(lambda: dispatch_device_notification_task.delay(device.pk, payload))
+            if telemetry.gps_fix is True and telemetry.latitude is not None and telemetry.longitude is not None and -90 <= telemetry.latitude <= 90 and -180 <= telemetry.longitude <= 180:
+                location_event = {
+                    "type": "location.update",
+                    "latitude": telemetry.latitude,
+                    "longitude": telemetry.longitude,
+                    "fix": True,
+                    "received_at": telemetry.received_at.isoformat(),
+                }
+                transaction.on_commit(lambda: send_device_event(f"device_location_{device.pk}", location_event))
         return Response({"accepted": True}, status=202)
 
 
@@ -1059,7 +1068,7 @@ class DeviceTelemetryView(APIView):
         payload = request.data
         if not isinstance(payload, dict): raise ValidationError("Telemetry must be a JSON object.")
         with transaction.atomic():
-            DeviceTelemetry.from_payload(device, payload)
+            telemetry = DeviceTelemetry.from_payload(device, payload)
             device.last_seen_at = timezone.now()
             event = payload.get("event") if isinstance(payload, dict) else None
             update_fields = ["last_seen_at", "updated_at"]
@@ -1071,6 +1080,15 @@ class DeviceTelemetryView(APIView):
             # Resolve recipients at delivery time so shift changes are respected.
             from messaging.tasks import dispatch_device_notification_task
             transaction.on_commit(lambda: dispatch_device_notification_task.delay(device.pk, payload))
+            if telemetry.gps_fix is True and telemetry.latitude is not None and telemetry.longitude is not None and -90 <= telemetry.latitude <= 90 and -180 <= telemetry.longitude <= 180:
+                location_event = {
+                    "type": "location.update",
+                    "latitude": telemetry.latitude,
+                    "longitude": telemetry.longitude,
+                    "fix": True,
+                    "received_at": telemetry.received_at.isoformat(),
+                }
+                transaction.on_commit(lambda: send_device_event(f"device_location_{device.pk}", location_event))
         return Response({"accepted": True}, status=202)
 
 class DeviceCommandPollView(APIView):

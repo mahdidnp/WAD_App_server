@@ -176,8 +176,10 @@ async def run_simulator(args):
                     "battery": _r.randint(70, 100),
                     "gps": {
                         "fix": True,
-                        "lat": round(35.6892 + _r.uniform(-0.01, 0.01), 6),
-                        "lon": round(51.3890 + _r.uniform(-0.01, 0.01), 6),
+                        # "lat": round(35.6892 + _r.uniform(-0.01, 0.01), 6),
+                        # "lon": round(51.3890 + _r.uniform(-0.01, 0.01), 6),
+                        "lat": 38.4408322,
+                        "lon": 45.7725057 ,
                     },
                     "rssi": _r.randint(-80, -50),
                     "distance": _r.randint(50, 200),

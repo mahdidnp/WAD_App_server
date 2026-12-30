@@ -8,6 +8,8 @@ from django.conf import settings
 from django.utils import timezone
 
 from devices.models import Device, DeviceTelemetry, DeviceCommand, DeviceLoginFailure, DeviceProvisioningSession, DeviceReprovisionRequest
+from rest_framework.authtoken.models import Token
+from users.models import Account, CaretakerAssignment
 
 
 def _headers(scope):
@@ -354,7 +356,12 @@ class DeviceCommunicationConsumer(AsyncJsonWebsocketConsumer):
                 ),
             })
             return
-        await self.store_telemetry(payload)
+        location = await self.store_telemetry(payload)
+        if location:
+            await self.channel_layer.group_send(
+                f"device_location_{self.device.pk}",
+                {"type": "location.update", **location},
+            )
         await self.send_json({"type": "telemetry_acknowledged"})
 
     async def device_command(self, event):
@@ -418,7 +425,7 @@ class DeviceCommunicationConsumer(AsyncJsonWebsocketConsumer):
 
     @database_sync_to_async
     def store_telemetry(self, payload):
-        DeviceTelemetry.from_payload(self.device, payload)
+        record = DeviceTelemetry.from_payload(self.device, payload)
         self.device.last_seen_at = timezone.now()
         event = payload.get("event") if isinstance(payload, dict) else None
         update_fields = ["last_seen_at", "updated_at"]
@@ -427,5 +434,63 @@ class DeviceCommunicationConsumer(AsyncJsonWebsocketConsumer):
             self.device.last_event_at = timezone.now()
             update_fields += ["last_event", "last_event_at"]
         self.device.save(update_fields=update_fields)
+        location = None
+        if record.gps_fix is True and record.latitude is not None and record.longitude is not None and -90 <= record.latitude <= 90 and -180 <= record.longitude <= 180:
+            location = {"latitude": record.latitude, "longitude": record.longitude, "fix": True, "received_at": record.received_at.isoformat()}
         from messaging.tasks import dispatch_device_notification_task
         dispatch_device_notification_task.delay(self.device.pk, payload)
+        return location
+
+class DeviceLocationConsumer(AsyncJsonWebsocketConsumer):
+    """Read-only location stream for an authenticated, authorized dashboard user."""
+
+    async def connect(self):
+        protocols = self.scope.get("subprotocols", [])
+        token = next((value[5:] for value in protocols if value.startswith("auth.")), "")
+        self.device_id = self.scope.get("url_route", {}).get("kwargs", {}).get("device_id", "")
+        account_id = await self.authorize_location_access(token, self.device_id)
+        if not account_id:
+            await self.close(code=4403)
+            return
+
+        self.group_name = f"device_location_{self.device_pk}"
+        await self.channel_layer.group_add(self.group_name, self.channel_name)
+        await self.accept(subprotocol="wad-location")
+        await self.send_json({"type": "location_stream_ready", "device_id": self.device_id})
+
+    @database_sync_to_async
+    def authorize_location_access(self, token, device_id):
+        if not token or not device_id:
+            return None
+        user_token = Token.objects.select_related("user").filter(key=token, user__is_active=True).first()
+        if not user_token:
+            return None
+        try:
+            account = user_token.user.account
+        except Account.DoesNotExist:
+            return None
+        device = Device.objects.filter(device_id=device_id, configured=True).select_related("owner").first()
+        if not device:
+            return None
+        allowed = account.role == Account.Role.MAIN_USER
+        if account.role == Account.Role.END_USER:
+            allowed = device.owner_id == account.pk
+        elif account.role == Account.Role.CARETAKER:
+            allowed = CaretakerAssignment.objects.filter(caretaker=account, end_user=device.owner).exists()
+        if not allowed:
+            return None
+        self.device_pk = device.pk
+        return account.pk
+
+    async def disconnect(self, close_code):
+        if getattr(self, "group_name", None):
+            await self.channel_layer.group_discard(self.group_name, self.channel_name)
+
+    async def location_update(self, event):
+        await self.send_json({
+            "type": "location_update",
+            "latitude": event.get("latitude"),
+            "longitude": event.get("longitude"),
+            "fix": event.get("fix"),
+            "received_at": event.get("received_at"),
+        })
