@@ -356,12 +356,11 @@ class DeviceCommunicationConsumer(AsyncJsonWebsocketConsumer):
                 ),
             })
             return
-        location = await self.store_telemetry(payload)
-        if location:
-            await self.channel_layer.group_send(
-                f"device_location_{self.device.pk}",
-                {"type": "location.update", **location},
-            )
+        telemetry = await self.store_telemetry(payload)
+        await self.channel_layer.group_send(
+            f"device_location_{self.device.pk}",
+            {"type": "telemetry.update", **telemetry},
+        )
         await self.send_json({"type": "telemetry_acknowledged"})
 
     async def device_command(self, event):
@@ -434,12 +433,19 @@ class DeviceCommunicationConsumer(AsyncJsonWebsocketConsumer):
             self.device.last_event_at = timezone.now()
             update_fields += ["last_event", "last_event_at"]
         self.device.save(update_fields=update_fields)
-        location = None
-        if record.gps_fix is True and record.latitude is not None and record.longitude is not None and -90 <= record.latitude <= 90 and -180 <= record.longitude <= 180:
-            location = {"latitude": record.latitude, "longitude": record.longitude, "fix": True, "received_at": record.received_at.isoformat()}
         from messaging.tasks import dispatch_device_notification_task
         dispatch_device_notification_task.delay(self.device.pk, payload)
-        return location
+        return {
+            "device_id": self.device.device_id,
+            "payload": record.payload,
+            "latitude": record.latitude,
+            "longitude": record.longitude,
+            "fix": record.gps_fix,
+            "battery": record.battery,
+            "distance": record.distance,
+            "rssi": record.rssi,
+            "received_at": record.received_at.isoformat(),
+        }
 
 class DeviceLocationConsumer(AsyncJsonWebsocketConsumer):
     """Read-only location stream for an authenticated, authorized dashboard user."""
@@ -486,7 +492,23 @@ class DeviceLocationConsumer(AsyncJsonWebsocketConsumer):
         if getattr(self, "group_name", None):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
 
+    async def telemetry_update(self, event):
+        """Forward the complete telemetry record to authorized dashboard clients."""
+        await self.send_json({
+            "type": "telemetry_update",
+            "device_id": event.get("device_id"),
+            "payload": event.get("payload", {}),
+            "latitude": event.get("latitude"),
+            "longitude": event.get("longitude"),
+            "fix": event.get("fix"),
+            "battery": event.get("battery"),
+            "distance": event.get("distance"),
+            "rssi": event.get("rssi"),
+            "received_at": event.get("received_at"),
+        })
+
     async def location_update(self, event):
+        # Kept for compatibility with existing location-only senders.
         await self.send_json({
             "type": "location_update",
             "latitude": event.get("latitude"),

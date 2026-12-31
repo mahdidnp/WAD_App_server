@@ -979,10 +979,13 @@ class CommandCreateView(APIView):
 class PanicNotificationView(APIView):
     """Legacy panic-notification endpoint, subject to the same caretaker control rule."""
     permission_classes = [IsAuthenticated]
+
     def post(self, request, device_id):
         account = account_for(request.user)
         device = Device.objects.filter(device_id=device_id, configured=True).first()
-        if not device: raise ValidationError("Configured device not found.")
+        if not device:
+            raise ValidationError("Configured device not found.")
+
         allowed = account.role == Account.Role.MAIN_USER
         if account.role == Account.Role.END_USER:
             allowed = (
@@ -990,22 +993,53 @@ class PanicNotificationView(APIView):
                 and not CaretakerAssignment.objects.filter(end_user=account).exists()
             )
         elif account.role == Account.Role.CARETAKER:
-            allowed = account.shift_active and CaretakerAssignment.objects.filter(caretaker=account, end_user=device.owner).exists()
-        if not allowed: raise PermissionDenied("You are not authorized to send a panic notification for this device.")
-        payload = {"event": "silent_panic", "initiated_by": request.user.username, "device_id": device.device_id}
+            allowed = (
+                account.shift_active
+                and CaretakerAssignment.objects.filter(
+                    caretaker=account, end_user=device.owner
+                ).exists()
+            )
+        if not allowed:
+            raise PermissionDenied(
+                "You are not authorized to send a panic notification for this device."
+            )
+
+        payload = {
+            "event": "silent_panic",
+            "initiated_by": request.user.username,
+            "device_id": device.device_id,
+        }
         with transaction.atomic():
-            DeviceTelemetry.objects.create(device=device, payload=payload)
+            telemetry = DeviceTelemetry.objects.create(device=device, payload=payload)
+            device.last_seen_at = telemetry.received_at
+            device.last_event = payload["event"]
+            device.last_event_at = telemetry.received_at
+            device.save(update_fields=[
+                "last_seen_at", "last_event", "last_event_at", "updated_at"
+            ])
+
             from messaging.tasks import dispatch_device_notification_task
-            transaction.on_commit(lambda: dispatch_device_notification_task.delay(device.pk, payload))
-            if telemetry.gps_fix is True and telemetry.latitude is not None and telemetry.longitude is not None and -90 <= telemetry.latitude <= 90 and -180 <= telemetry.longitude <= 180:
-                location_event = {
-                    "type": "location.update",
-                    "latitude": telemetry.latitude,
-                    "longitude": telemetry.longitude,
-                    "fix": True,
-                    "received_at": telemetry.received_at.isoformat(),
-                }
-                transaction.on_commit(lambda: send_device_event(f"device_location_{device.pk}", location_event))
+            transaction.on_commit(
+                lambda: dispatch_device_notification_task.delay(device.pk, payload)
+            )
+            telemetry_event = {
+                "type": "telemetry.update",
+                "device_id": device.device_id,
+                "payload": telemetry.payload,
+                "latitude": telemetry.latitude,
+                "longitude": telemetry.longitude,
+                "fix": telemetry.gps_fix,
+                "battery": telemetry.battery,
+                "distance": telemetry.distance,
+                "rssi": telemetry.rssi,
+                "received_at": telemetry.received_at.isoformat(),
+            }
+            transaction.on_commit(
+                lambda: send_device_event(
+                    f"device_location_{device.pk}", telemetry_event
+                )
+            )
+
         return Response({"accepted": True}, status=202)
 
 
@@ -1063,33 +1097,50 @@ class DeviceTelemetryHistoryView(APIView):
 class DeviceTelemetryView(APIView):
     authentication_classes = [DeviceCredentialAuthentication]
     permission_classes = [IsAuthenticated]
+
     def post(self, request):
         device = request.user.device
         payload = request.data
-        if not isinstance(payload, dict): raise ValidationError("Telemetry must be a JSON object.")
+        if not isinstance(payload, dict):
+            raise ValidationError("Telemetry must be a JSON object.")
+
         with transaction.atomic():
             telemetry = DeviceTelemetry.from_payload(device, payload)
-            device.last_seen_at = timezone.now()
-            event = payload.get("event") if isinstance(payload, dict) else None
+            device.last_seen_at = telemetry.received_at
+            event = payload.get("event")
             update_fields = ["last_seen_at", "updated_at"]
             if event:
                 device.last_event = event
-                device.last_event_at = timezone.now()
+                device.last_event_at = telemetry.received_at
                 update_fields += ["last_event", "last_event_at"]
             device.save(update_fields=update_fields)
+
             # Resolve recipients at delivery time so shift changes are respected.
             from messaging.tasks import dispatch_device_notification_task
-            transaction.on_commit(lambda: dispatch_device_notification_task.delay(device.pk, payload))
-            if telemetry.gps_fix is True and telemetry.latitude is not None and telemetry.longitude is not None and -90 <= telemetry.latitude <= 90 and -180 <= telemetry.longitude <= 180:
-                location_event = {
-                    "type": "location.update",
-                    "latitude": telemetry.latitude,
-                    "longitude": telemetry.longitude,
-                    "fix": True,
-                    "received_at": telemetry.received_at.isoformat(),
-                }
-                transaction.on_commit(lambda: send_device_event(f"device_location_{device.pk}", location_event))
+            transaction.on_commit(
+                lambda: dispatch_device_notification_task.delay(device.pk, payload)
+            )
+
+            telemetry_event = {
+                "type": "telemetry.update",
+                "device_id": device.device_id,
+                "payload": telemetry.payload,
+                "latitude": telemetry.latitude,
+                "longitude": telemetry.longitude,
+                "fix": telemetry.gps_fix,
+                "battery": telemetry.battery,
+                "distance": telemetry.distance,
+                "rssi": telemetry.rssi,
+                "received_at": telemetry.received_at.isoformat(),
+            }
+            transaction.on_commit(
+                lambda: send_device_event(
+                    f"device_location_{device.pk}", telemetry_event
+                )
+            )
+
         return Response({"accepted": True}, status=202)
+
 
 class DeviceCommandPollView(APIView):
     authentication_classes = [DeviceCredentialAuthentication]
