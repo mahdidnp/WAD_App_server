@@ -17,14 +17,26 @@
 <a class="menu-item{% if page_name == 'requests-notifications' %} active{% endif %}" href="{% url 'main-user-requests-notifications' %}">Requests &amp; Notifications</a>
 {% endblock %}
 {% block content_inner %}
-<section class="content-section active">
-    <div class="section-header">
-        <h2>Telegram</h2>
-        <button type="button" id="link-telegram" class="primary-button">Add Telegram account</button>
+<section class="content-section active telegram-page">
+    <div class="telegram-dashboard-grid">
+        <section class="telegram-panel telegram-accounts-panel">
+            <div class="telegram-panel-heading">
+                <h2>My Linked Telegram Accounts</h2>
+                
+            </div>
+            <div id="telegram-accounts" class="telegram-account-list">
+                <p>Loading Telegram accounts...</p>
+            </div>
+        </section>
+        <section class="telegram-panel telegram-link-panel">
+            <div class="telegram-link-art" aria-hidden="true">➤</div>
+            <h2>Link Telegram Account</h2>
+            <p>Generate a Telegram linking link for a new account. No approval is required.</p>
+            <button type="button" id="link-telegram" class="primary-button">Generate new Telegram link</button>
+            <div id="telegram-link-result" class="telegram-link-result"></div>
+        </section>
     </div>
-    <p class="telegram-description">Link Telegram accounts to receive device notifications.</p>
-    <div id="telegram-accounts"></div>
-    <div id="telegram-link-result"></div>
+
 </section>
 {% endblock %}
 {% block extra_js %}

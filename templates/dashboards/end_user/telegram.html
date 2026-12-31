@@ -12,17 +12,33 @@
 <a class="menu-item{% if page_name == 'telegram' %} active{% endif %}" href="{% url 'end-user-telegram' %}">Telegram</a>
 {% endblock %}
 {% block content_inner %}
-<section class="content-section active">
-    <div class="section-header"><h2>Telegram Management</h2></div>
-    <div class="form-card telegram-card">
-        <h3>Link Telegram Account</h3>
-        <p>Submit a request to link a Telegram account. Main User approval is required.</p>
-        <button type="button" id="link-telegram" class="primary-button">Link Telegram</button>
+<section class="content-section active telegram-page">
+    <div class="telegram-dashboard-grid">
+        <section class="telegram-panel telegram-accounts-panel">
+            <div class="telegram-panel-heading">
+                <h2>My Linked Telegram Accounts</h2>
+                <div class="telegram-panel-actions">
+                    <button type="button" id="link-telegram" class="primary-button">Link Telegram</button>
+                    <button type="button" id="request-telegram-removal" class="secondary-button">Request removal approval</button>
+                </div>
+            </div>
+            <div id="telegram-accounts" class="telegram-account-list">
+                <p>Loading Telegram accounts...</p>
+            </div>
+        </section>
+        <section class="telegram-panel telegram-link-panel">
+            <div class="telegram-link-art" aria-hidden="true">➤</div>
+            <h2>Telegram Linking</h2>
+            <p>Submit a linking request. After Main User approval, use the Link Telegram button in your linked accounts panel to generate your link.</p>
+            <div id="telegram-link-result" class="telegram-link-result"></div>
+        </section>
     </div>
-    <h3>My Linked Telegram Accounts</h3>
-    <div id="telegram-accounts" class="telegram-list"><p>Loading Telegram accounts...</p></div>
-    <h3>My Telegram Requests</h3>
-    <div id="telegram-request-history" class="telegram-list"><p>Loading requests...</p></div>
+    <section class="telegram-requests-section">
+        <h2>My Telegram Requests</h2>
+        <div id="telegram-request-history" class="telegram-request-list">
+            <p>Loading requests...</p>
+        </div>
+    </section>
 </section>
 {% endblock %}
 {% block extra_js %}

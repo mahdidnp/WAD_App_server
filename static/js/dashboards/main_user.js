@@ -532,12 +532,13 @@ document.addEventListener("DOMContentLoaded", () => {
         const tbody = $("telegram-requests-table");
         tbody.replaceChildren();
         const requests = state.telegramRequests;
-        if (!requests.length) { setEmpty("telegram-requests-table", 5, "There are no pending Telegram requests."); return; }
+        if (!requests.length) { setEmpty("telegram-requests-table", 6, "There are no pending Telegram requests."); return; }
         requests.forEach(item => {
             const row = document.createElement("tr");
             row.appendChild(makeCell(item.username));
             row.appendChild(makeCell(item.account_id));
             row.appendChild(makeCell(item.action === "ADD" ? "Add Telegram account" : "Remove Telegram account"));
+            row.appendChild(makeCell(item.display_name || "—"));
             row.appendChild(makeCell(formatDate(item.created_at)));
             const actionCell = document.createElement("td");
             const approveButton = makeButton("Approve", "primary-button", () => reviewTelegramRequest(item.id, "APPROVE"));
@@ -619,13 +620,17 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function loadMyTelegramData() {
-        const container = $("telegram-accounts");
-        container.replaceChildren(document.createElement("p"));
+        const accountsContainer = $("telegram-accounts");
+        const requestsContainer = $("telegram-request-history");
+        if (!accountsContainer) return;
+        accountsContainer.replaceChildren(makeElement("p", "Loading Telegram accounts..."));
+        if (requestsContainer) requestsContainer.replaceChildren(makeElement("p", "Loading requests..."));
         try {
             const result = await API.get("/telegram/");
             renderMyTelegramAccounts(result.linked_accounts || []);
         } catch (error) {
-            container.replaceChildren(makeElement("p", error.message));
+            accountsContainer.replaceChildren(makeElement("p", error.message));
+            if (requestsContainer) requestsContainer.replaceChildren(makeElement("p", error.message));
             showNotification(error.message, "error");
         }
     }
@@ -633,44 +638,62 @@ document.addEventListener("DOMContentLoaded", () => {
     function renderMyTelegramAccounts(accounts) {
         const container = $("telegram-accounts");
         container.replaceChildren();
-        if (!accounts.length) { container.appendChild(makeElement("p", "No Telegram accounts linked.")); return; }
+        if (!accounts.length) {
+            container.appendChild(makeElement("p", "No Telegram accounts linked yet."));
+            return;
+        }
         accounts.forEach(account => {
-            const card = document.createElement("div");
-            card.className = "telegram-card";
-            card.appendChild(makeElement("strong", `Telegram account #${account.id}`));
-            card.appendChild(makeElement("p", `Chat ID: ${account.chat_id}`));
-            card.appendChild(makeElement("p", `Linked: ${formatDate(account.linked_at)}`));
-            card.appendChild(makeButton("Remove Telegram", "danger-button", () => removeMyTelegramAccount(account.id)));
+            const card = makeElement("div", "", "telegram-account-row");
+            const details = makeElement("div", "", "telegram-account-details");
+            details.append(
+                makeElement("strong", account.display_name || `Telegram account #${account.id}`),
+                makeElement("p", `Chat ID: ${account.chat_id}`),
+                makeElement("p", `Linked: ${formatDate(account.linked_at)}`)
+            );
+            const removeButton = makeButton("Remove", "danger-button telegram-remove-button", () => removeMyTelegramAccount(account.id));
+            card.append(details, removeButton);
             container.appendChild(card);
         });
     }
 
     async function createMyTelegramLink() {
+        const rawName = window.prompt("Enter a name for this Telegram account:");
+        if (rawName === null) return;
+        const displayName = rawName.trim();
+        if (!displayName || displayName.length > 100) {
+            showNotification("Enter a name between 1 and 100 characters.", "error");
+            return;
+        }
         const resultContainer = $("telegram-link-result");
         resultContainer.replaceChildren();
         try {
-            const result = await API.post("/telegram/", { action: "ADD" });
-            showNotification(result.detail);
+            const result = await API.post("/telegram/", { action: "ADD", display_name: displayName });
+            showNotification(result.detail || "Telegram link generated.");
             if (result.link_url) {
-                const link = document.createElement("a");
+                const link = makeElement("a", "Open Telegram linking link");
                 link.href = result.link_url;
                 link.target = "_blank";
                 link.rel = "noopener noreferrer";
-                link.textContent = "Open Telegram linking link";
                 resultContainer.appendChild(link);
                 resultContainer.appendChild(makeElement("p", `Link expires: ${formatDate(result.expires_at)}`));
             }
             await loadMyTelegramData();
-        } catch (error) { showNotification(error.message, "error"); }
+        } catch (error) {
+            showNotification(error.message, "error");
+        }
     }
 
     async function removeMyTelegramAccount(accountId) {
-        if (!confirm("Remove this Telegram account immediately?")) return;
+        const account = await API.get("/telegram/");
+        const selected = (account.linked_accounts || []).find(item => item.id === accountId);
+        if (!confirm(`Remove ${selected?.display_name || `Telegram account #${accountId}`}?`)) return;
         try {
             const result = await API.post("/telegram/", { action: "REMOVE", telegram_account_id: accountId });
-            showNotification(result.detail);
+            showNotification(result.detail || "Telegram account removed.");
             await loadMyTelegramData();
-        } catch (error) { showNotification(error.message, "error"); }
+        } catch (error) {
+            showNotification(error.message, "error");
+        }
     }
 
     async function loadRecordedVoices() {

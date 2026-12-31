@@ -495,353 +495,160 @@ document.addEventListener("DOMContentLoaded", () => {
     // --------------------------------------------------
     // TELEGRAM MANAGEMENT
     // --------------------------------------------------
+    let approvedTelegramAddRequestId = null;
 
     async function loadTelegramData() {
-
-        if (state.telegramLoading) return;
-
-        state.telegramLoading = true;
-
-        $("telegram-accounts").replaceChildren(
-            makeElement("p", "Loading Telegram accounts...")
-        );
-
-        $("telegram-request-history").replaceChildren(
-            makeElement("p", "Loading requests...")
-        );
-
+        const accountsContainer = $("telegram-accounts");
+        const requestsContainer = $("telegram-request-history");
+        accountsContainer.replaceChildren(makeElement("p", "Loading Telegram accounts..."));
+        requestsContainer.replaceChildren(makeElement("p", "Loading requests..."));
         try {
             const result = await API.get("/telegram/");
-
-            state.telegramAccounts = result.linked_accounts || [];
-            state.telegramRequests = result.requests || [];
-
-            renderTelegramAccounts();
-            renderTelegramRequests();
-
+            const accounts = result.linked_accounts || [];
+            const requests = (result.requests || []).slice(0, 3);
+            renderTelegramAccounts(accounts, requests);
+            renderTelegramRequests(requests);
+            renderTelegramLinkControls(requests);
         } catch (error) {
-            console.error("Loading Telegram data failed:", error);
-
-            $("telegram-accounts").replaceChildren(
-                makeElement("p", error.message)
-            );
-
-            $("telegram-request-history").replaceChildren(
-                makeElement("p", error.message)
-            );
-
             showNotification(error.message, "error");
-
-        } finally {
-            state.telegramLoading = false;
+            accountsContainer.replaceChildren(makeElement("p", error.message));
+            requestsContainer.replaceChildren(makeElement("p", error.message));
         }
     }
 
-    function renderTelegramAccounts() {
-
+    function renderTelegramAccounts(accounts, requests) {
         const container = $("telegram-accounts");
-
         container.replaceChildren();
-
-        if (!state.telegramAccounts.length) {
-            container.appendChild(
-                makeElement("p", "No Telegram accounts linked.")
-            );
+        const approvedRemoval = requests.find(item => item.action === "REMOVE" && item.status === "APPROVED");
+        const removalRequestButton = $("request-telegram-removal");
+        if (removalRequestButton) {
+            const removalAlreadyOpen = requests.some(item => item.action === "REMOVE" && ["PENDING", "APPROVED"].includes(item.status));
+            removalRequestButton.disabled = !accounts.length || removalAlreadyOpen;
+            removalRequestButton.title = !accounts.length
+                ? "Link a Telegram account before requesting removal"
+                : removalAlreadyOpen ? "A removal request is already awaiting use or review"
+                    : "Request Main User approval to remove an account";
+        }
+        if (!accounts.length) {
+            container.appendChild(makeElement("p", "No Telegram accounts linked yet."));
             return;
         }
-
-        const requestButton = makeElement(
-            "button",
-            "Request removal approval",
-            "danger-button"
-        );
-
-        requestButton.type = "button";
-
-        requestButton.addEventListener(
-            "click",
-            createTelegramRemovalRequest
-        );
-
-        container.appendChild(requestButton);
-
-        state.telegramAccounts.forEach(account => {
-
-            const card = makeElement("div", "", "telegram-card");
-
-            card.append(
-                makeElement("strong", `Telegram account #${account.id}`),
+        accounts.forEach(account => {
+            const card = makeElement("div", "", "telegram-account-row");
+            const details = makeElement("div", "", "telegram-account-details");
+            details.append(
+                makeElement("strong", account.display_name || `Telegram account #${account.id}`),
                 makeElement("p", `Chat ID: ${account.chat_id}`),
                 makeElement("p", `Linked: ${formatDate(account.linked_at)}`)
             );
-
+            if (approvedRemoval) {
+                const removeButton = makeElement("button", "Remove", "danger-button telegram-remove-button");
+                removeButton.type = "button";
+                removeButton.addEventListener("click", () => removeTelegramAccount(approvedRemoval.id, account.id));
+                card.append(details, removeButton);
+            } else {
+                card.appendChild(details);
+            }
             container.appendChild(card);
         });
     }
 
-    function renderTelegramRequests() {
-
+    function renderTelegramRequests(requests) {
         const container = $("telegram-request-history");
-
         container.replaceChildren();
-
-        if (!state.telegramRequests.length) {
-            container.appendChild(
-                makeElement("p", "No Telegram requests found.")
-            );
+        if (!requests.length) {
+            container.appendChild(makeElement("p", "No Telegram requests found."));
             return;
         }
-
-        state.telegramRequests.forEach(item => {
-
-            const card = makeElement("div", "", "telegram-card");
-
+        requests.forEach(item => {
+            const card = makeElement("div", "", `telegram-request-card status-${item.status.toLowerCase()}`);
+            const heading = item.action === "ADD"
+                ? `Add Telegram account${item.display_name ? `: ${item.display_name}` : ""}`
+                : "Remove Telegram account";
             card.append(
-                makeElement(
-                    "strong",
-                    item.action === "ADD"
-                        ? "Add Telegram account"
-                        : "Remove Telegram account"
-                ),
-                makeElement("p", `Status: ${item.status}`),
+                makeElement("strong", heading),
+                makeElement("span", item.status, `telegram-status status-${item.status.toLowerCase()}`),
                 makeElement("p", `Requested: ${formatDate(item.created_at)}`)
             );
-
-            if (item.status === "PENDING") {
-                card.appendChild(
-                    makeElement("p", "Waiting for Main User approval.")
-                );
-
-            } else if (item.status === "REJECTED") {
-                card.appendChild(
-                    makeElement("p", "This request was rejected.")
-                );
-
-            } else if (item.status === "FULFILLED") {
-                card.appendChild(
-                    makeElement(
-                        "p",
-                        "This request has been completed and cannot be reused."
-                    )
-                );
-            }
-
-            if (item.action === "ADD" && item.status === "APPROVED") {
-
-                if (item.link_url) {
-
-                    const link = makeElement(
-                        "a",
-                        "Open Telegram linking link"
-                    );
-
-                    link.href = item.link_url;
-                    link.target = "_blank";
-                    link.rel = "noopener noreferrer";
-
-                    card.appendChild(link);
-
-                    card.appendChild(
-                        makeElement(
-                            "p",
-                            `Link expires: ${formatDate(item.expires_at)}`
-                        )
-                    );
-
-                } else {
-
-                    const label = item.expires_at
-                        ? "Generate a new Telegram link"
-                        : "Generate Telegram link";
-
-                    const generateButton = makeElement(
-                        "button",
-                        label,
-                        "primary-button"
-                    );
-
-                    generateButton.type = "button";
-
-                    generateButton.addEventListener(
-                        "click",
-                        () => generateTelegramLink(item.id)
-                    );
-
-                    card.appendChild(generateButton);
-                }
-            }
-
-            if (item.action === "REMOVE" && item.status === "APPROVED") {
-
-                card.appendChild(
-                    makeElement(
-                        "p",
-                        "Choose which linked Telegram account to remove:"
-                    )
-                );
-
-                if (!state.telegramAccounts.length) {
-
-                    card.appendChild(
-                        makeElement("p", "No linked Telegram accounts remain.")
-                    );
-
-                } else {
-
-                    state.telegramAccounts.forEach(account => {
-
-                        const removeButton = makeElement(
-                            "button",
-                            `Remove account #${account.id}`,
-                            "danger-button"
-                        );
-
-                        removeButton.type = "button";
-
-                        removeButton.addEventListener(
-                            "click",
-                            () => removeTelegramAccount(item.id, account.id)
-                        );
-
-                        card.appendChild(removeButton);
-                    });
-                }
-            }
-
+            if (item.status === "PENDING") card.appendChild(makeElement("p", "Waiting for Main User approval."));
+            else if (item.status === "REJECTED") card.appendChild(makeElement("p", "This request was rejected."));
             container.appendChild(card);
         });
+    }
+
+    function renderTelegramLinkControls(requests) {
+        approvedTelegramAddRequestId = requests.find(item => item.action === "ADD" && item.status === "APPROVED")?.id || null;
+        const linkButton = $("link-telegram");
+        if (linkButton) linkButton.textContent = approvedTelegramAddRequestId ? "Generate Telegram Link" : "Link Telegram";
+        const result = $("telegram-link-result");
+        if (result) {
+            result.replaceChildren();
+            const approved = requests.find(item => item.action === "ADD" && item.status === "APPROVED" && item.link_url);
+            if (approved) {
+                const link = makeElement("a", "Open Telegram linking link");
+                link.href = approved.link_url;
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+                result.append(link, makeElement("p", `Link expires: ${formatDate(approved.expires_at)}`));
+            }
+        }
     }
 
     async function createTelegramLink() {
-
-        if (state.telegramSubmitting) return;
-
-        state.telegramSubmitting = true;
-
-        const button = $("link-telegram");
-        button.disabled = true;
-
+        if (approvedTelegramAddRequestId) {
+            await generateTelegramLink(approvedTelegramAddRequestId);
+            return;
+        }
+        const displayName = window.prompt("Enter a name for this Telegram account:");
+        if (displayName === null) return;
+        const name = displayName.trim();
+        if (!name || name.length > 100) {
+            showNotification("Enter an account name between 1 and 100 characters.", "error");
+            return;
+        }
         try {
-            const result = await API.post(
-                "/telegram/",
-                { action: "ADD" }
-            );
-
-            showNotification(
-                result.detail || "Telegram addition request submitted."
-            );
-
+            const result = await API.post("/telegram/", { action: "ADD", display_name: name });
+            showNotification(result.detail || "Telegram addition request submitted.");
             await loadTelegramData();
-
         } catch (error) {
-            console.error("Telegram linking request failed:", error);
             showNotification(error.message, "error");
-
-        } finally {
-            state.telegramSubmitting = false;
-            button.disabled = false;
         }
     }
 
     async function createTelegramRemovalRequest() {
-
-        if (!confirm(
-            "Request approval to remove one of your linked Telegram accounts?"
-        )) return;
-
-        if (state.telegramSubmitting) return;
-
-        state.telegramSubmitting = true;
-
+        if (!confirm("Request Main User approval to remove one of your linked Telegram accounts?")) return;
         try {
-            const result = await API.post(
-                "/telegram/",
-                { action: "REMOVE" }
-            );
-
-            showNotification(
-                result.detail || "Telegram removal approval requested."
-            );
-
+            const result = await API.post("/telegram/", { action: "REMOVE" });
+            showNotification(result.detail || "Telegram removal approval requested.");
             await loadTelegramData();
-
         } catch (error) {
-            console.error("Telegram removal request failed:", error);
             showNotification(error.message, "error");
-
-        } finally {
-            state.telegramSubmitting = false;
         }
     }
 
     async function generateTelegramLink(requestId) {
-
-        if (state.telegramSubmitting) return;
-
-        state.telegramSubmitting = true;
-
         try {
-            const result = await API.post(
-                `/telegram/requests/${requestId}/generate-link/`,
-                {}
-            );
-
-            showNotification(
-                result.detail || "Telegram link generated."
-            );
-
+            const result = await API.post(`/telegram/requests/${requestId}/generate-link/`, {});
+            showNotification(result.detail || "Telegram link generated.");
             await loadTelegramData();
-
         } catch (error) {
             showNotification(error.message, "error");
-
-        } finally {
-            state.telegramSubmitting = false;
         }
     }
 
     async function removeTelegramAccount(requestId, accountId) {
-
-        if (!confirm(
-            `Remove Telegram account #${accountId}? This uses the approved removal request.`
-        )) return;
-
-        if (state.telegramSubmitting) return;
-
-        state.telegramSubmitting = true;
-
+        if (!confirm(`Remove Telegram account #${accountId}? This uses the approved removal permission.`)) return;
         try {
-            const result = await API.post(
-                `/telegram/requests/${requestId}/remove/`,
-                {
-                    telegram_account_id: accountId,
-                }
-            );
-
-            showNotification(
-                result.detail || "Telegram account removed."
-            );
-
+            const result = await API.post(`/telegram/requests/${requestId}/remove/`, { telegram_account_id: accountId });
+            showNotification(result.detail || "Telegram account removed.");
             await loadTelegramData();
-
         } catch (error) {
-            console.error("Telegram account removal failed:", error);
             showNotification(error.message, "error");
-
-        } finally {
-            state.telegramSubmitting = false;
         }
     }
 
-    bind(
-        "link-telegram",
-        "click",
-        createTelegramLink
-    );
-
-    // refresh removed
-
-
+    bind("link-telegram", "click", createTelegramLink);
+    bind("request-telegram-removal", "click", createTelegramRemovalRequest);
 
     // --------------------------------------------------
     // RECORDED VOICES

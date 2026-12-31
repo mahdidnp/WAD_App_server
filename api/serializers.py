@@ -52,7 +52,7 @@ class CommandSerializer(serializers.ModelSerializer):
 class TelegramAccountSerializer(serializers.ModelSerializer):
     class Meta:
         model = TelegramAccount
-        fields = ("id", "chat_id", "linked_at")
+        fields = ("id", "chat_id", "display_name", "linked_at")
         read_only_fields = fields
 
 class TelegramRequestSerializer(serializers.ModelSerializer):
@@ -63,6 +63,7 @@ class TelegramRequestSerializer(serializers.ModelSerializer):
             "action",
             "status",
             "telegram_account",
+            "display_name",
             "created_at",
             "reviewed_at",
             "fulfilled_at")
