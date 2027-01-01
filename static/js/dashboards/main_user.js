@@ -231,8 +231,6 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    let pendingApprovalDeviceId = null;
-
     async function loadDeviceRequests() {
         setLoading("device-requests-table", 6);
         try {
@@ -279,35 +277,27 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function openApproveModal(deviceId) {
-        pendingApprovalDeviceId = deviceId;
-        const nameInput = $("approve-name-input");
-        if (nameInput) nameInput.value = "";
-        const modal = $("approve-modal");
-        if (modal) modal.classList.remove("hidden");
-    }
-
-    bind("approve-cancel", "click", () => {
-        pendingApprovalDeviceId = null;
-        $("approve-modal").classList.add("hidden");
-    });
-
-    bind("approve-confirm", "click", async () => {
-        const deviceId = pendingApprovalDeviceId;
-        const nameInput = $("approve-name-input");
-        const name = nameInput ? nameInput.value.trim() : "";
-        if (!deviceId) { $("approve-modal").classList.add("hidden"); return; }
-        if (!name) { showNotification("Please enter a device name.", "error"); return; }
+        const name = await openWadModal({
+            title: "Approve device",
+            message: `Enter a name for device ${deviceId}.`,
+            inputLabel: "Device name",
+            placeholder: "e.g. Living Room Sensor",
+            confirmText: "Approve",
+        });
+        if (name === null) return;
+        if (!name.trim()) {
+            showNotification("Please enter a device name.", "error");
+            return;
+        }
         try {
-            const result = await API.post(`/admin/devices/${encodeURIComponent(deviceId)}/approve/`, { name });
+            const result = await API.post(`/admin/devices/${encodeURIComponent(deviceId)}/approve/`, { name: name.trim() });
             showNotification(result.detail || `Device ${deviceId} approved.`);
-            $("approve-modal").classList.add("hidden");
-            pendingApprovalDeviceId = null;
             await loadDeviceRequests();
             await loadDevices();
         } catch (error) {
             showNotification(error.message, "error");
         }
-    });
+    }
 
     async function identifyDevice(deviceId) {
         try {
@@ -319,7 +309,13 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function rejectDevice(deviceId) {
-        if (!confirm(`Reject the registration request for device ${deviceId}?`)) return;
+        const confirmed = await openWadModal({
+            title: "Reject device registration",
+            message: `Reject the registration request for device ${deviceId}?`,
+            confirmText: "Reject",
+            danger: true,
+        });
+        if (!confirmed) return;
         try {
             const result = await API.post(`/admin/devices/${encodeURIComponent(deviceId)}/reject/`, {});
             showNotification(result.detail || `Device ${deviceId} rejected.`);
@@ -365,7 +361,16 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function reviewReprovisionRequest(id, action) {
-        if (!confirm(`Are you sure you want to ${action} this re-provisioning request?`)) return;
+        const approving = action === "approve";
+        const confirmed = await openWadModal({
+            title: approving ? "Approve re-registration" : "Reject re-registration",
+            message: approving
+                ? "Approve this device re-registration request? New device credentials will be issued."
+                : "Reject this device re-registration request? The device will not receive new credentials.",
+            confirmText: approving ? "Approve" : "Reject",
+            danger: !approving,
+        });
+        if (!confirmed) return;
         try {
             const result = await API.post(`/admin/devices/reprovision-requests/${id}/${action}/`, {});
             showNotification(result.detail || `Request ${action}d.`);

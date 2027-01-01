@@ -475,11 +475,19 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         const messages = {
-            activate: "Activate your caretaker availability?",
-            deactivate: "Request deactivation of your caretaker availability.",
+            activate: pending
+                ? "Cancel your pending deactivation request and keep your availability active?"
+                : "Activate your caretaker availability?",
+            deactivate: "Request deactivation of your caretaker availability? Your shift will remain active until the Main User approves the request.",
         };
 
-        if (!confirm(messages[action])) return;
+        const confirmed = await openWadModal({
+            title: action === "deactivate" ? "Deactivate availability" : (pending ? "Cancel deactivation request" : "Activate availability"),
+            message: messages[action],
+            confirmText: action === "deactivate" ? "Request deactivation" : (pending ? "Cancel request" : "Activate"),
+            danger: action === "deactivate",
+        });
+        if (!confirmed) return;
 
         const button = $("caretaker-shift-toggle");
         button.disabled = true;
