@@ -98,3 +98,33 @@ const API = {
         });
     },
 };
+
+// Shared toast notifications for all pages. Every toast dismisses after 3 seconds.
+window.showToast = function (message, type = "success") {
+    const text = String(message ?? "").trim();
+    if (!text) return null;
+
+    let container = document.getElementById("toast-container");
+    if (!container) {
+        container = document.createElement("div");
+        container.id = "toast-container";
+        container.className = "toast-container";
+        container.setAttribute("aria-live", "polite");
+        container.setAttribute("aria-atomic", "false");
+        document.body.appendChild(container);
+    }
+
+    const isError = String(type).toLowerCase() === "error" || String(type).toLowerCase() === "danger";
+    const toast = document.createElement("div");
+    toast.className = `notification ${isError ? "error" : "success"}`;
+    toast.setAttribute("role", isError ? "alert" : "status");
+    toast.textContent = text;
+    container.appendChild(toast);
+
+    window.setTimeout(() => {
+        toast.classList.add("toast-leaving");
+        window.setTimeout(() => toast.remove(), 220);
+    }, 3000);
+
+    return toast;
+};

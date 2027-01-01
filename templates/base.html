@@ -31,14 +31,16 @@
 
     <main class="container">
         {% if messages %}
-            <div class="messages">
+            <div id="server-messages" hidden>
                 {% for message in messages %}
-                    <div class="message {{ message.tags }}">{{ message }}</div>
+                    <span data-toast data-type="{{ message.tags }}">{{ message }}</span>
                 {% endfor %}
             </div>
         {% endif %}
         {% block content %}{% endblock %}
     </main>
+
+    <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="false"></div>
 
     <footer class="site-footer">
         <div class="container">
@@ -47,6 +49,14 @@
     </footer>
 
 <script src="{% static 'js/api.js' %}"></script>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("#server-messages [data-toast]").forEach((item) => {
+        const tags = (item.dataset.type || "").toLowerCase();
+        window.showToast(item.textContent, tags.includes("error") ? "error" : "success");
+    });
+});
+</script>
 
 <script>
 document.addEventListener("DOMContentLoaded", () => {

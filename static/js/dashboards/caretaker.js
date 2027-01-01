@@ -27,16 +27,8 @@ document.addEventListener("DOMContentLoaded", () => {
     // --------------------------------------------------
 
     function showNotification(message, type = "success") {
-        const notification = $("notification");
-
-        notification.textContent = message;
-        notification.className = `notification ${type}`;
-        notification.classList.remove("hidden");
-
-        if (type !== "error") {
-            setTimeout(() => {
-                notification.classList.add("hidden");
-            }, 4000);
+        if (typeof window.showToast === "function") {
+            window.showToast(message, type);
         }
     }
 

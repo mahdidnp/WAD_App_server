@@ -349,3 +349,60 @@ main { flex: 1; padding: 40px 0; }
 .wad-modal-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
 @keyframes wad-modal-enter { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @media (max-width: 480px) { .wad-modal-card { padding: 20px; } .wad-modal-actions > button { flex: 1; } }
+
+
+/* Toast notifications: shared by public pages and all dashboards. */
+.toast-container {
+    position: fixed;
+    top: 22px;
+    right: 22px;
+    z-index: 10000;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10px;
+    width: min(420px, calc(100vw - 32px));
+    pointer-events: none;
+}
+
+.toast-container .notification {
+    width: 100%;
+    padding: 13px 17px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+    font-size: 14px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    pointer-events: auto;
+    opacity: 1;
+    transform: translateX(0);
+    transition: opacity 220ms ease, transform 220ms ease;
+    animation: wad-toast-enter 180ms ease-out;
+}
+
+.toast-container .notification.success {
+    background: #dcfce7;
+    color: #166534;
+    border-color: #86efac;
+}
+
+.toast-container .notification.error {
+    background: #fee2e2;
+    color: #991b1b;
+    border-color: #fca5a5;
+}
+
+.toast-container .notification.toast-leaving {
+    opacity: 0;
+    transform: translateX(12px);
+}
+
+@keyframes wad-toast-enter {
+    from { opacity: 0; transform: translateX(12px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+@media (max-width: 600px) {
+    .toast-container { top: 12px; right: 12px; width: calc(100vw - 24px); }
+}

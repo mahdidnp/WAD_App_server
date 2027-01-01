@@ -20,8 +20,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const role = form.elements.role.value;
 
         if (password !== passwordConfirm) {
-            errorMessage.textContent = "Passwords do not match.";
-            errorMessage.hidden = false;
+            errorMessage.textContent = "";
+            errorMessage.hidden = true;
+            window.showToast("Passwords do not match.", "error");
             return;
         }
 
@@ -90,10 +91,9 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
         } catch (error) {
-            errorMessage.textContent =
-                error.message || "Unable to connect to the server.";
-
-            errorMessage.hidden = false;
+            errorMessage.textContent = "";
+            errorMessage.hidden = true;
+            window.showToast(error.message || "Unable to connect to the server.", "error");
 
         } finally {
             submitButton.disabled = false;

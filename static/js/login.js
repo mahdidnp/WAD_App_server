@@ -69,10 +69,9 @@ document.addEventListener("DOMContentLoaded", () => {
             }
 
         } catch (error) {
-            errorMessage.textContent =
-                error.message || "Unable to connect to the server.";
-
-            errorMessage.style.display = "block";
+            errorMessage.textContent = "";
+            errorMessage.style.display = "none";
+            window.showToast(error.message || "Unable to connect to the server.", "error");
 
         } finally {
             submitButton.disabled = false;
