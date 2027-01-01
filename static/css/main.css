@@ -406,3 +406,24 @@ main { flex: 1; padding: 40px 0; }
 @media (max-width: 600px) {
     .toast-container { top: 12px; right: 12px; width: calc(100vw - 24px); }
 }
+
+/* Interactive commands inside the device-details popup */
+.device-popup-command-list { display: flex; flex-direction: column; gap: 10px; }
+.device-popup-command-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 88px; padding: 16px 20px; border: 1px solid #e1e5ec; border-radius: 15px; background: #f7f8fb; }
+.device-popup-command-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.device-popup-command-copy span { color: #586477; font-size: .82rem; }
+.device-popup-command-copy strong { color: #142440; font-size: 1rem; font-weight: 700; }
+.device-popup-switch { position: relative; display: inline-flex; align-items: center; gap: 10px; border: 0; padding: 0; background: transparent; color: #566174; cursor: pointer; font-size: .88rem; font-weight: 650; }
+.device-popup-switch:disabled, .device-popup-send-button:disabled { opacity: .55; cursor: not-allowed; }
+.command-switch-track { display: block; position: relative; flex: 0 0 56px; width: 56px; height: 30px; border-radius: 30px; background: #9aa3b1; transition: background .18s ease; }
+.command-switch-knob { position: absolute; z-index: 1; left: 3px; top: 3px; width: 24px; height: 24px; margin: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #0002; transition: transform .18s ease; pointer-events: none; }
+.device-popup-switch.is-on .command-switch-track { background: #1764dc; }
+.device-popup-switch.is-on .command-switch-knob { transform: translateX(26px); }
+.command-switch-label { min-width: 34px; text-align: left; }
+.device-popup-send-button { min-width: 145px; min-height: 56px; padding: 12px 22px; border: 0; border-radius: 13px; background: #1260dc; color: #fff; font-size: 1rem; font-weight: 650; cursor: pointer; }
+.device-popup-send-button:hover:not(:disabled) { background: #084fc0; }
+.device-popup-threshold { display: flex; align-items: end; gap: 14px; padding: 22px 20px; border: 1px solid #e1e5ec; border-radius: 15px; background: #f7f8fb; }
+.device-popup-threshold label { display: flex; flex: 1; flex-direction: column; gap: 8px; color: #172a48; font-weight: 650; }
+.device-popup-threshold input { width: 100%; min-height: 56px; padding: 10px 14px; border: 1px solid #cbd2dd; border-radius: 12px; background: #fff; color: #172033; font: inherit; }
+.device-popup-command-notice { margin: 2px 4px 0; color: #9a4b13; font-size: .9rem; }
+@media (max-width: 600px) { .device-popup-command-row { min-height: 76px; padding: 12px; } .device-popup-command-copy strong { font-size: 1.05rem; } .device-popup-threshold { align-items: stretch; flex-direction: column; padding: 14px; } .device-popup-send-button { width: 100%; } }

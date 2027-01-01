@@ -134,6 +134,16 @@ document.addEventListener("DOMContentLoaded", () => {
         window.location.href = APP_URLS.login;
     });
 
+    // Keep device cards synchronized with commands sent from the details popup.
+    window.addEventListener("wad:device-command-state", event => {
+        const { deviceId, feature, isOn } = event.detail || {};
+        const device = state.devices.find(item => item.device_id === deviceId);
+        if (!device || !["ALARM", "TRACKING"].includes(feature)) return;
+        if (feature === "ALARM") device.alarmOn = Boolean(isOn);
+        else device.trackingOn = Boolean(isOn);
+        renderDevices();
+    });
+
     // --------------------------------------------------
     // DEVICES
     // --------------------------------------------------
@@ -161,7 +171,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     const latestSuccessful = {};
 
                     for (const command of commands) {
-                        if (command.status !== "SUCCEEDED") continue;
+                        if (!["SUCCEEDED", "DELIVERED"].includes(command.status)) continue;
 
                         if (
                             ["ALARM_ON", "ALARM_OFF", "TRACKING_ON", "TRACKING_OFF"].includes(command.command)
@@ -490,12 +500,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (success) {
 
-            if (feature === "ALARM") {
-                device.alarmOn = !isOn;
-            } else {
-                device.trackingOn = !isOn;
-            }
-
+            const nextState = !isOn;
+            if (feature === "ALARM") device.alarmOn = nextState;
+            else device.trackingOn = nextState;
+            window.dispatchEvent(new CustomEvent("wad:device-command-state", {
+                detail: { deviceId: device.device_id, feature, isOn: nextState }
+            }));
             renderDevices();
 
             showNotification(

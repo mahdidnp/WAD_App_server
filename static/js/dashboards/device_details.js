@@ -22,9 +22,27 @@ document.addEventListener("DOMContentLoaded", () => {
     let leafletPromise = null;
     let activeTelemetryHistory = null;
     let activeTelemetryPayload = null;
+    let currentAccount = null;
+    let caretakerDashboard = null;
+    const commandBusy = new Set();
+    let activePopupCommandState = null;
+    let activePopupCommandDeviceId = null;
+    const activePopupCommandButtons = {};
+
+    window.addEventListener("wad:device-command-state", event => {
+        const { deviceId, feature, isOn } = event.detail || {};
+        if (deviceId !== activePopupCommandDeviceId || !activePopupCommandState) return;
+        if (feature === "ALARM") activePopupCommandState.alarmOn = Boolean(isOn);
+        if (feature === "TRACKING") activePopupCommandState.trackingOn = Boolean(isOn);
+        const button = activePopupCommandButtons[feature];
+        if (button) updatePopupToggle(button, feature, activePopupCommandState);
+    });
 
     function stopLocationStream() {
         locationSession += 1;
+        activePopupCommandState = null;
+        activePopupCommandDeviceId = null;
+        Object.keys(activePopupCommandButtons).forEach(key => delete activePopupCommandButtons[key]);
 
         if (locationSocket) {
             locationSocket.onclose = null;
@@ -476,6 +494,183 @@ document.addEventListener("DOMContentLoaded", () => {
         return block;
     }
 
+    function toast(message, type = "success") {
+        if (typeof window.showToast === "function") {
+            window.showToast(message, type);
+        }
+    }
+
+    function updatePopupToggle(button, feature, state) {
+        const on = feature === "ALARM" ? state.alarmOn : state.trackingOn;
+        button.classList.toggle("is-on", on);
+        button.setAttribute("aria-checked", String(on));
+        const label = button.querySelector(".command-switch-label");
+        if (label) label.textContent = on ? "ON" : "OFF";
+    }
+
+    function buildCommandControls(device, commands) {
+        const panel = document.createElement("div");
+        panel.className = "device-popup-command-list";
+
+        const latest = {};
+        for (const command of commands) {
+            if (!["SUCCEEDED", "DELIVERED"].includes(command.status)) continue;
+            const key = command.command.replace(/_(ON|OFF)$/, "");
+            if (["ALARM", "TRACKING"].includes(key) && !latest[key]) {
+                latest[key] = command.command;
+            }
+        }
+
+        const state = {
+            alarmOn: latest.ALARM === "ALARM_ON",
+            trackingOn: latest.TRACKING === "TRACKING_ON"
+        };
+        activePopupCommandState = state;
+        activePopupCommandDeviceId = device.device_id;
+        Object.keys(activePopupCommandButtons).forEach(key => delete activePopupCommandButtons[key]);
+
+        const caretakerActive = currentAccount?.role !== "CARETAKER" ||
+            Boolean(caretakerDashboard?.caretaker?.shift_active);
+        const endUserBlocked = currentAccount?.role === "END_USER" && Boolean(device.commands_disabled);
+        const disabledReason = !caretakerActive
+            ? "Activate your caretaker availability before sending commands."
+            : endUserBlocked
+                ? "Device commands are managed by your assigned caretaker."
+                : "";
+
+        const updateToggle = (button, feature) => updatePopupToggle(button, feature, state);
+
+        const send = async (command, key, onSuccess) => {
+            if (disabledReason) { toast(disabledReason, "error"); return; }
+            if (commandBusy.has(key)) return;
+            commandBusy.add(key);
+            const buttons = panel.querySelectorAll("button, input");
+            buttons.forEach(control => control.disabled = true);
+            try {
+                await API.post(`/devices/${encodeURIComponent(device.device_id)}/commands/`, {
+                    command,
+                    payload: command === "SET_THRESHOLD" ? { distance_threshold: key.value } : {}
+                });
+                if (onSuccess) onSuccess();
+                toast(`${command} command sent to ${device.name || device.device_id}.`);
+            } catch (error) {
+                toast(error.message || `Could not send ${command}.`, "error");
+            } finally {
+                commandBusy.delete(key);
+                buttons.forEach(control => control.disabled = Boolean(disabledReason));
+            }
+        };
+
+        ["ALARM", "TRACKING"].forEach(feature => {
+            const row = document.createElement("div");
+            row.className = "device-popup-command-row";
+            const text = document.createElement("div");
+            text.className = "device-popup-command-copy";
+            const small = document.createElement("span");
+            small.textContent = "Available command";
+            const name = document.createElement("strong");
+            name.textContent = feature;
+            text.append(small, name);
+
+            const toggle = document.createElement("button");
+            toggle.type = "button";
+            toggle.className = "device-popup-switch";
+            toggle.setAttribute("role", "switch");
+            const track = document.createElement("span");
+            track.className = "command-switch-track";
+            const knob = document.createElement("span");
+            knob.className = "command-switch-knob";
+            const label = document.createElement("span");
+            label.className = "command-switch-label";
+            toggle.append(track, knob, label);
+            toggle.disabled = Boolean(disabledReason);
+            activePopupCommandButtons[feature] = toggle;
+            updateToggle(toggle, feature);
+            toggle.addEventListener("click", () => {
+                const wasOn = feature === "ALARM" ? state.alarmOn : state.trackingOn;
+                const command = `${feature}_${wasOn ? "OFF" : "ON"}`;
+                send(command, `${device.device_id}:${feature}`, () => {
+                    const nextState = !wasOn;
+                    if (feature === "ALARM") state.alarmOn = nextState;
+                    else state.trackingOn = nextState;
+                    updateToggle(toggle, feature);
+                    window.dispatchEvent(new CustomEvent("wad:device-command-state", {
+                        detail: { deviceId: device.device_id, feature, isOn: nextState }
+                    }));
+                });
+            });
+            row.append(text, toggle);
+            panel.appendChild(row);
+        });
+
+        const silentRow = document.createElement("div");
+        silentRow.className = "device-popup-command-row";
+        const silentText = document.createElement("div");
+        silentText.className = "device-popup-command-copy";
+        const silentSmall = document.createElement("span");
+        silentSmall.textContent = "Available command";
+        const silentName = document.createElement("strong");
+        silentName.textContent = "SILENT / PANIC";
+        silentText.append(silentSmall, silentName);
+        const silentButton = document.createElement("button");
+        silentButton.type = "button";
+        silentButton.className = "device-popup-send-button";
+        silentButton.textContent = "Send";
+        silentButton.disabled = Boolean(disabledReason);
+        silentButton.addEventListener("click", () => send("SILENT", `${device.device_id}:SILENT`));
+        silentRow.append(silentText, silentButton);
+        panel.appendChild(silentRow);
+
+        const thresholdRow = document.createElement("div");
+        thresholdRow.className = "device-popup-threshold";
+        const thresholdLabel = document.createElement("label");
+        thresholdLabel.textContent = "New threshold (meters)";
+        const thresholdInput = document.createElement("input");
+        thresholdInput.type = "number";
+        thresholdInput.min = "1";
+        thresholdInput.step = "1";
+        thresholdInput.placeholder = "Enter meters";
+        thresholdInput.disabled = Boolean(disabledReason);
+        thresholdLabel.appendChild(thresholdInput);
+        const thresholdButton = document.createElement("button");
+        thresholdButton.type = "button";
+        thresholdButton.className = "device-popup-send-button threshold-send-button";
+        thresholdButton.textContent = "Send Request";
+        thresholdButton.disabled = Boolean(disabledReason);
+        thresholdButton.addEventListener("click", () => {
+            const distance = Number(thresholdInput.value);
+            if (!Number.isFinite(distance) || distance < 1) {
+                toast("Enter a valid threshold of at least 1 meter.", "error");
+                thresholdInput.focus();
+                return;
+            }
+            if (!caretakerActive) { toast(disabledReason, "error"); return; }
+            if (endUserBlocked) { toast(disabledReason, "error"); return; }
+            if (commandBusy.has(`${device.device_id}:THRESHOLD`)) return;
+            const busyKey = `${device.device_id}:THRESHOLD`;
+            commandBusy.add(busyKey);
+            thresholdButton.disabled = true;
+            API.post(`/devices/${encodeURIComponent(device.device_id)}/commands/`, {
+                command: "SET_THRESHOLD",
+                payload: { distance_threshold: distance }
+            }).then(result => {
+                toast(result.detail || `Threshold request for ${distance} m sent to the Main User for approval.`);
+                thresholdInput.value = "";
+            }).catch(error => toast(error.message || "Could not send threshold request.", "error"))
+              .finally(() => { commandBusy.delete(busyKey); thresholdButton.disabled = Boolean(disabledReason); });
+        });
+        thresholdRow.append(thresholdLabel, thresholdButton);
+        panel.appendChild(thresholdRow);
+
+        if (disabledReason) {
+            const notice = document.createElement("p");
+            notice.className = "device-popup-command-notice";
+            notice.textContent = disabledReason;
+            panel.appendChild(notice);
+        }
+        return panel;
+    }
+
     async function showDevice(deviceId) {
         stopLocationStream();
 
@@ -492,16 +687,17 @@ document.addEventListener("DOMContentLoaded", () => {
         content.textContent = "Loading device information...";
 
         try {
-            const [devices, telemetry, commands] =
+            const [devices, telemetry, commands, account] =
                 await Promise.all([
                     API.get("/devices/"),
-                    API.get(
-                        `/devices/${encodeURIComponent(deviceId)}/telemetry/`
-                    ),
-                    API.get(
-                        `/devices/${encodeURIComponent(deviceId)}/commands/`
-                    )
+                    API.get(`/devices/${encodeURIComponent(deviceId)}/telemetry/`),
+                    API.get(`/devices/${encodeURIComponent(deviceId)}/commands/`),
+                    currentAccount ? Promise.resolve(currentAccount) : API.get("/auth/me/")
                 ]);
+            currentAccount = account;
+            if (currentAccount.role === "CARETAKER") {
+                caretakerDashboard = await API.get("/caretaker/dashboard/");
+            }
 
             const device = devices.find(
                 row => row.device_id === deviceId
@@ -628,21 +824,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             ].forEach(el => info.appendChild(el));
 
-            const commandList = document.createElement("div");
-            commandList.className = "device-detail-commands";
-
-            const commandNames = [
-                "ALARM",
-                "TRACKING",
-                "SILENT / PANIC",
-                "SET_THRESHOLD"
-            ];
-
-            commandNames.forEach(name => {
-                commandList.appendChild(
-                    item("Available command", name)
-                );
-            });
+            const commandList = buildCommandControls(device, commands);
 
             const history = document.createElement("div");
 
