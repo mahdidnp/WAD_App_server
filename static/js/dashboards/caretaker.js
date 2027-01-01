@@ -51,6 +51,44 @@ document.addEventListener("DOMContentLoaded", () => {
         return element;
     }
 
+
+    function openWadModal({ title, message, inputLabel = null, placeholder = "", confirmText = "Continue", danger = false }) {
+        return new Promise(resolve => {
+            const overlay = document.createElement("div");
+            overlay.className = "wad-modal-overlay";
+            overlay.setAttribute("role", "dialog");
+            overlay.setAttribute("aria-modal", "true");
+            const card = document.createElement("div");
+            card.className = "wad-modal-card";
+            card.append(makeElement("h2", title, "wad-modal-title"), makeElement("p", message, "wad-modal-message"));
+            let input = null;
+            if (inputLabel) {
+                const label = makeElement("label", inputLabel, "wad-modal-label");
+                input = document.createElement("input");
+                input.type = "text"; input.maxLength = 100; input.placeholder = placeholder; input.className = "wad-modal-input";
+                label.appendChild(input); card.appendChild(label);
+            }
+            const actions = makeElement("div", "", "wad-modal-actions");
+            const cancel = makeElement("button", "Cancel", "secondary-button"); cancel.type = "button";
+            const confirm = makeElement("button", confirmText, danger ? "danger-button" : "primary-button"); confirm.type = "button";
+            actions.append(cancel, confirm); card.appendChild(actions); overlay.appendChild(card); document.body.appendChild(overlay);
+            const finish = value => { document.removeEventListener("keydown", onKeyDown); overlay.remove(); resolve(value); };
+            const onKeyDown = event => { if (event.key === "Escape") finish(null); };
+            cancel.addEventListener("click", () => finish(null));
+            overlay.addEventListener("click", event => { if (event.target === overlay) finish(null); });
+            confirm.addEventListener("click", () => finish(input ? input.value.trim() : true));
+            document.addEventListener("keydown", onKeyDown);
+            if (input) input.focus(); else confirm.focus();
+        });
+    }
+
+    async function askForTelegramAccountName() {
+        const value = await openWadModal({ title: "Name this Telegram account", message: "Enter a name so you can identify this linked Telegram account.", inputLabel: "Account name", placeholder: "e.g. Personal Telegram", confirmText: "Continue" });
+        if (value === null) return null;
+        if (!value) { showNotification("Please enter an account name.", "error"); return null; }
+        return value;
+    }
+
     function formatDate(value) {
         if (!value) return "Never";
 
@@ -815,17 +853,8 @@ document.addEventListener("DOMContentLoaded", () => {
             await generateTelegramLink(approvedTelegramAddRequestId);
             return;
         }
-        const displayName = window.prompt("Enter a name for this Telegram account:");
-        if (displayName === null) return;
-        const name = displayName.trim();
-        if (!name) {
-            showNotification("Please enter an account name.", "error");
-            return;
-        }
-        if (name.length > 100) {
-            showNotification("The account name must be 100 characters or fewer.", "error");
-            return;
-        }
+        const name = await askForTelegramAccountName();
+        if (name === null) return;
         try {
             const result = await API.post("/telegram/", { action: "ADD", display_name: name });
             showNotification(result.detail || "Telegram addition request submitted.");

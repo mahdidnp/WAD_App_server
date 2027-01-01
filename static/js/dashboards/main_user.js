@@ -55,6 +55,44 @@ document.addEventListener("DOMContentLoaded", () => {
         return element;
     }
 
+
+    function openWadModal({ title, message, inputLabel = null, placeholder = "", confirmText = "Continue", danger = false }) {
+        return new Promise(resolve => {
+            const overlay = document.createElement("div");
+            overlay.className = "wad-modal-overlay";
+            overlay.setAttribute("role", "dialog");
+            overlay.setAttribute("aria-modal", "true");
+            const card = document.createElement("div");
+            card.className = "wad-modal-card";
+            card.append(makeElement("h2", title, "wad-modal-title"), makeElement("p", message, "wad-modal-message"));
+            let input = null;
+            if (inputLabel) {
+                const label = makeElement("label", inputLabel, "wad-modal-label");
+                input = document.createElement("input");
+                input.type = "text"; input.maxLength = 100; input.placeholder = placeholder; input.className = "wad-modal-input";
+                label.appendChild(input); card.appendChild(label);
+            }
+            const actions = makeElement("div", "", "wad-modal-actions");
+            const cancel = makeElement("button", "Cancel", "secondary-button"); cancel.type = "button";
+            const confirm = makeElement("button", confirmText, danger ? "danger-button" : "primary-button"); confirm.type = "button";
+            actions.append(cancel, confirm); card.appendChild(actions); overlay.appendChild(card); document.body.appendChild(overlay);
+            const finish = value => { document.removeEventListener("keydown", onKeyDown); overlay.remove(); resolve(value); };
+            const onKeyDown = event => { if (event.key === "Escape") finish(null); };
+            cancel.addEventListener("click", () => finish(null));
+            overlay.addEventListener("click", event => { if (event.target === overlay) finish(null); });
+            confirm.addEventListener("click", () => finish(input ? input.value.trim() : true));
+            document.addEventListener("keydown", onKeyDown);
+            if (input) input.focus(); else confirm.focus();
+        });
+    }
+
+    async function askForTelegramAccountName() {
+        const value = await openWadModal({ title: "Name this Telegram account", message: "Enter a name so you can identify this linked Telegram account.", inputLabel: "Account name", placeholder: "e.g. Personal Telegram", confirmText: "Continue" });
+        if (value === null) return null;
+        if (!value) { showNotification("Please enter an account name.", "error"); return null; }
+        return value;
+    }
+
     function formatDate(value) {
         if (!value) return "Never";
         const date = new Date(value);
@@ -571,7 +609,8 @@ document.addEventListener("DOMContentLoaded", () => {
     async function reviewCaretakerDeactivation(caretakerId, approve) {
         const action = approve ? "approve" : "reject";
         const confirmation = approve ? "Approve this caretaker's deactivation? Their shift will become inactive." : "Reject this caretaker's deactivation request? Their shift will remain active.";
-        if (!confirm(confirmation)) return;
+        const confirmed = await openWadModal({ title: approve ? "Approve deactivation" : "Reject deactivation", message: confirmation, confirmText: approve ? "Approve" : "Reject", danger: !approve });
+        if (!confirmed) return;
         try {
             await API.post(`/admin/caretaker-deactivations/${caretakerId}/review/`, { approve });
             showNotification(approve ? "Caretaker deactivation approved." : "Caretaker deactivation rejected.");
@@ -600,8 +639,9 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function reviewThresholdRequest(requestId, approve) {
-        const prompt = approve ? "Approve this threshold change? The server will send the new value to the device." : "Reject this threshold change?";
-        if (!confirm(prompt)) return;
+        const confirmation = approve ? "Approve this threshold change? The server will send the new value to the device." : "Reject this threshold change?";
+        const confirmed = await openWadModal({ title: approve ? "Approve threshold change" : "Reject threshold change", message: confirmation, confirmText: approve ? "Approve" : "Reject", danger: !approve });
+        if (!confirmed) return;
         try {
             const result = await API.post(`/admin/threshold-requests/${requestId}/review/`, { approve });
             showNotification(result.detail || result.status);
@@ -610,8 +650,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function reviewTelegramRequest(requestId, decision) {
-        const confirmation = decision === "APPROVE" ? "Approve this Telegram request?" : "Reject this Telegram request?";
-        if (!confirm(confirmation)) return;
+        const approving = decision === "APPROVE";
+        const confirmation = approving ? "Approve this Telegram request?" : "Reject this Telegram request?";
+        const confirmed = await openWadModal({ title: approving ? "Approve Telegram request" : "Reject Telegram request", message: confirmation, confirmText: approving ? "Approve" : "Reject", danger: !approving });
+        if (!confirmed) return;
         try {
             const result = await API.post(`/admin/telegram-requests/${requestId}/review/`, { decision });
             showNotification(result.detail);
@@ -657,13 +699,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function createMyTelegramLink() {
-        const rawName = window.prompt("Enter a name for this Telegram account:");
-        if (rawName === null) return;
-        const displayName = rawName.trim();
-        if (!displayName || displayName.length > 100) {
-            showNotification("Enter a name between 1 and 100 characters.", "error");
-            return;
-        }
+        const displayName = await askForTelegramAccountName();
+        if (displayName === null) return;
         const resultContainer = $("telegram-link-result");
         resultContainer.replaceChildren();
         try {

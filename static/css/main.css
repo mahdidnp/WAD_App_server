@@ -337,3 +337,15 @@ main { flex: 1; padding: 40px 0; }
 .device-location-status[data-state="live"] { color: #16803c; }
 .device-location-status[data-state="stale"] { color: #a16207; }
 .device-location-status[data-state="error"] { color: #b42318; }
+
+/* Reusable dashboard modal dialogs */
+.wad-modal-overlay { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(15, 23, 42, .58); backdrop-filter: blur(3px); }
+.wad-modal-card { width: min(100%, 440px); padding: 26px; border: 1px solid var(--border, #dce3eb); border-radius: 16px; background: var(--surface, #fff); color: var(--text, #172033); box-shadow: 0 24px 70px rgba(0,0,0,.24); animation: wad-modal-enter .16s ease-out; }
+.wad-modal-title { margin: 0 0 10px; font-size: 1.2rem; font-weight: 700; }
+.wad-modal-message { margin: 0 0 20px; color: var(--muted, #64748b); line-height: 1.55; }
+.wad-modal-label { display: grid; gap: 8px; margin: 0 0 22px; font-weight: 600; }
+.wad-modal-input { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--border, #cbd5e1); border-radius: 9px; background: var(--input-bg, #fff); color: inherit; font: inherit; }
+.wad-modal-input:focus { outline: 2px solid var(--accent, #0ea5a4); outline-offset: 2px; }
+.wad-modal-actions { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+@keyframes wad-modal-enter { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@media (max-width: 480px) { .wad-modal-card { padding: 20px; } .wad-modal-actions > button { flex: 1; } }
